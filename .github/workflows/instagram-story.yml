@@ -1,0 +1,42 @@
+name: Instagram story
+
+# Posts the morning story card once a day, right after the card is drawn.
+# Does nothing until the IG_TOKEN and IG_USER_ID secrets are set.
+on:
+  workflow_run:
+    workflows: ["Daily preview card"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: instagram-story
+  cancel-in-progress: false
+
+jobs:
+  post:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Post today's story
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          GH_SECRETS_TOKEN: ${{ secrets.GH_SECRETS_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: python scripts/post_story.py
+      - name: Remember today's post
+        run: |
+          if [ -z "$(git status --porcelain -- posted.json)" ]; then exit 0; fi
+          git config user.name "kbt-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add posted.json
+          git commit -m "Posted story $(TZ=Pacific/Honolulu date +%Y-%m-%d)"
+          git pull --rebase -q
+          git push
