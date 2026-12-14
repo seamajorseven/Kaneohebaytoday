@@ -37,6 +37,8 @@ h1{margin:2px 0 0;font-size:28px;line-height:1.05}
 .tabs{display:flex;gap:8px;margin:0 4px 14px}
 .tabs button{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:transparent;font-weight:600;cursor:pointer}
 .tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tabs button{white-space:nowrap}
+.tabs .share{margin-left:auto;width:44px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--mint);border-color:var(--mint);padding:0}
 .verdict{border-radius:24px;padding:20px 22px;color:#04262d;display:flex;justify-content:space-between;align-items:center;gap:14px}
 .verdict .t{font-family:"Space Grotesk",system-ui,sans-serif;font-size:32px;font-weight:700;line-height:1.02}
 .verdict .s{font-size:15px;font-weight:600;margin-top:6px}
@@ -91,6 +93,7 @@ h1{margin:2px 0 0;font-size:28px;line-height:1.05}
     <button data-tab="0" aria-pressed="true">Today</button>
     <button data-tab="1" aria-pressed="false">Tomorrow</button>
     <button data-tab="week" aria-pressed="false">7 days</button>
+    <button id="share" class="share" type="button" aria-label="Share today's conditions" title="Share"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>
   </div>
   <div id="warnings"></div>
   <div id="view"><div class="card skeleton">Pulling the latest forecast, tides and advisories…</div></div>
@@ -461,7 +464,24 @@ function render() {
   $('sun').innerHTML = tab === 'week' ? '' : `Sunrise ${fmtTime(d.sun.rise)}<br>Behind Koʻolau ~${fmtTime(d.sun.koolau)}<br>Sunset ${fmtTime(d.sun.set)}`;
   $('view').innerHTML = tab === 'week' ? renderWeek(days) : renderDay(d);
 }
-document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { tab = b.dataset.tab; render(); } });
+document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) { tab = b.dataset.tab; render(); } });
+// Share: a short text summary of the day on screen plus the bare link, so Messages builds the link card.
+// A date tag on the link keeps Messages from showing an old cached preview.
+$('share').addEventListener('click', async () => {
+  const d = (tab === 'week' ? days[0] : days[+tab]) || days[0];
+  const base = location.origin + location.pathname, now = new Date();
+  const url = base + '?d=' + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0');
+  let text = 'Kāneʻohe Bay Today';
+  if (d && d.r) {
+    text = `Kāneʻohe Bay, ${fmtDay(d.date, { weekday: 'short', month: 'short', day: 'numeric' })}: ${d.r}/5, ${d.head}`
+      + (d.sub ? `\n${d.sub}` : '') + (d.series?.length ? `\nSandbar knee-high: ${kneeTxt(d)}` : '');
+  }
+  try {
+    if (navigator.share) { await navigator.share({ title: 'Kāneʻohe Bay Today', text, url }); return; }
+    await navigator.clipboard.writeText(text + '\n' + url);
+    const b = $('share'); b.setAttribute('aria-label', 'Copied'); b.style.background = 'var(--mint)'; b.style.color = 'var(--bg)'; setTimeout(() => { b.removeAttribute('style'); b.setAttribute('aria-label', 'Share today’s conditions'); }, 1500);
+  } catch (err) { /* share sheet closed */ }
+});
 $('view').addEventListener('click', e => {
   const bt = e.target.closest('[data-boat]');
   if (bt) { boat = bt.dataset.boat; const d = days[+tab] || days[0]; bt.closest('.body').innerHTML = boatHTML(d); return; }
