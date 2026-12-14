@@ -13,47 +13,69 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 COLORS = {5: "#a6e88f", 4: "#7fe3d0", 3: "#9ed3f2", 2: "#f2d28b", 1: "#f4a08a"}
 
-PICK = """() => {
-  const { days, fmtDay, seasTxt, kneeTxt } = window.kbt;
+PICK = r"""() => {
+  const { days, fmtDay, kneeTxt, fmtTime } = window.kbt;
   const d = days[0];
   if (!d || !d.r) return null;
-  const kt = d.windKt != null ? `${d.windDir ? d.windDir + ' ' : ''}${d.windKt} kt` : '—';
+  const short = t => { t = (t || '').toLowerCase();
+    return !t ? '' : /thunder|storm/.test(t) ? 'Storms' : /rain|shower/.test(t) ? 'Showers' : /mostly cloudy|cloudy|overcast/.test(t) ? 'Cloudy'
+      : /partly|mostly sunny/.test(t) ? 'Partly sunny' : /sunny|clear/.test(t) ? 'Sunny' : t.replace(/\b\w/g, c => c.toUpperCase()); };
+  const am = short(d.am && d.am.txt), pm = short(d.pm && d.pm.txt);
+  const tides = (d.hilo || []).filter(p => { const h = new Date(p.t).getHours(); return h >= 5; }).slice(0, 2)
+    .map(p => (p.type === 'H' ? 'High ' : 'Low ') + fmtTime(p.t));
   return {
     date: fmtDay(d.date, { weekday: 'short', month: 'short', day: 'numeric' }),
     r: d.r, head: d.head,
-    advisory: d.sca && d.sca.length ? d.sub : '',
-    wind: kt, gust: d.gustShow ? `gusts ${d.gustShow} kt` : 'harbor forecast',
-    seas: d.cwf ? seasTxt(d.cwf) : '—', marine: d.marineKt != null ? `wind to ${d.marineKt} kt` : 'not forecast yet',
-    knee: d.series && d.series.length ? kneeTxt(d) : '—',
+    note: d.sca && d.sca.length ? d.sub : (d.series && d.series.length && d.knee.length ? 'Sandbar knee-high ' + kneeTxt(d) : ''),
+    wind: d.windKt != null ? `${d.windDir ? d.windDir + ' ' : ''}${d.windKt} kt` : '—',
+    gust: d.gustShow ? `gusts ${d.gustShow} kt` : '',
+    sky: am && pm && am !== pm ? [am + ', then ' + pm.toLowerCase()] : [am || pm || '—'],
+    icon: /Showers|Storms/.test(am + pm) ? 'rain' : /Cloudy/.test(am + pm) && !/Sunny/.test(am + pm) ? 'cloud' : /Partly|Cloudy/.test(am + pm) ? 'partsun' : 'sun',
+    tides: tides.length ? tides : ['—'],
   };
 }"""
+
+
+ICONS = {
+  "sun": '<circle cx="24" cy="24" r="8" stroke="#f7d98b"/><path d="M24 6v5M24 37v5M6 24h5M37 24h5M11 11l3.5 3.5M33.5 33.5L37 37M11 37l3.5-3.5M33.5 14.5L37 11" stroke="#f7d98b"/>',
+  "partsun": '<circle cx="17" cy="16" r="6" stroke="#f7d98b"/><path d="M17 4v3M5 16h3M8.5 7.5l2 2M25.5 7.5l-2 2" stroke="#f7d98b"/><path d="M18 38h18a7 7 0 0 0 0-14 10 10 0 0 0-19 3 6 6 0 0 0 1 11z" stroke="#eaf6f4"/>',
+  "cloud": '<path d="M14 34h20a8 8 0 0 0 0-16 11 11 0 0 0-21 3 7 7 0 0 0 1 13z" stroke="#eaf6f4"/>',
+  "rain": '<path d="M14 30h20a8 8 0 0 0 0-16 11 11 0 0 0-21 3 7 7 0 0 0 1 13z" stroke="#eaf6f4"/><path d="M17 36l-2 5M25 36l-2 5M33 36l-2 5" stroke="#9ed3f2"/>',
+}
 
 
 def card_html(c):
     esc = lambda s: (str(s).replace("&", "&amp;").replace("<", "&lt;"))
     color = COLORS[c["r"]]
-    note = f'<div class="adv">{esc(c["advisory"])}</div>' if c["advisory"] else ""
-    tile = lambda lab, val, sub: f'<div class="t"><div class="lab">{lab}</div><div class="val"{" style=font-size:26px;white-space:normal" if len(str(val)) > 13 else ""}>{esc(val)}</div><div class="sub">{esc(sub)}</div></div>'
+    note = f'<div class="adv">{esc(c["note"])}</div>' if c["note"] else ""
+    lines = lambda xs: "".join(f"<div>{esc(x)}</div>" for x in xs)
+    icon = f'<svg width="46" height="46" style="margin:-8px -4px -8px 0" viewBox="0 0 48 48" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">{ICONS[c["icon"]]}</svg>'
+    wind = f'<div>{esc(c["wind"])}</div>' + (f'<div class="g">{esc(c["gust"])}</div>' if c["gust"] else "")
     return f"""<!DOCTYPE html><html><head><meta charset="utf-8">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet">
 <style>
 body{{margin:0;width:1200px;height:630px;background:#04262d;color:#eaf6f4;font-family:Inter,sans-serif;overflow:hidden}}
-.wrap{{padding:56px 64px;height:630px;box-sizing:border-box;display:flex;flex-direction:column}}
-.kick{{font-size:28px;font-weight:600;color:#7fe3d0}}
-.hero{{display:flex;align-items:center;gap:40px;margin-top:22px;background:{color};color:#04262d;border-radius:32px;padding:34px 40px}}
-.hero h1{{flex:1;font-size:70px;line-height:1.02;margin:0;font-weight:800;letter-spacing:-1px}}
-.adv{{font-size:28px;font-weight:600;margin-top:10px}}
-.ring{{width:150px;height:150px;border-radius:50%;border:6px solid #04262d;display:flex;flex-direction:column;align-items:center;justify-content:center;flex:none}}
-.ring b{{font-size:76px;line-height:1}} .ring span{{font-size:24px;font-weight:700}}
-.row{{display:flex;gap:20px;margin-top:auto;align-items:stretch}}
-.t{{flex:1;background:#0a3640;border-radius:24px;padding:20px 26px}}
-.lab{{font-size:22px;color:#a9c9c4;font-weight:600}} .val{{font-size:38px;font-weight:700;margin-top:4px;white-space:nowrap}} .sub{{font-size:21px;color:#a9c9c4;margin-top:2px}}
-.go{{flex:none;background:#7fe3d0;color:#04262d;border-radius:24px;padding:0 30px;display:flex;align-items:center;gap:12px;font-size:28px;font-weight:700}}
+.wrap{{padding:52px 60px;height:630px;box-sizing:border-box;display:flex;flex-direction:column;gap:24px}}
+.kick{{font-size:30px;font-weight:600;color:#7fe3d0}}
+.hero{{display:flex;align-items:center;gap:36px;background:{color};color:#04262d;border-radius:32px;padding:28px 40px}}
+.hero h1{{font-size:64px;line-height:1.02;margin:0;font-weight:800;letter-spacing:-1px}}
+.adv{{font-size:28px;font-weight:600;margin-top:8px}}
+.ring{{width:132px;height:132px;border-radius:50%;border:6px solid #04262d;display:flex;flex-direction:column;align-items:center;justify-content:center;flex:none}}
+.ring b{{font-size:68px;line-height:1}} .ring span{{font-size:22px;font-weight:700}}
+.row{{display:flex;gap:18px;flex:1;align-items:stretch}}
+.t{{flex:1;background:#0a3640;border-radius:24px;padding:20px 24px;display:flex;flex-direction:column}}
+.lab{{font-size:26px;color:#7fe3d0;font-weight:700}}
+.val{{font-size:36px;font-weight:700;line-height:1.15;margin-top:8px}} .val .g{{font-size:30px;color:#eaf6f4;font-weight:600}}
+.val.sk{{font-size:30px}}
+.go{{flex:none;width:200px;background:#7fe3d0;color:#04262d;border-radius:24px;display:flex;align-items:center;justify-content:center;gap:10px;font-size:30px;font-weight:800;text-align:center;line-height:1.15}}
 </style></head><body><div class="wrap">
 <div class="kick">Kāneʻohe Bay Today · {esc(c["date"])}</div>
 <div class="hero"><div style="flex:1"><h1>{esc(c["head"])}</h1>{note}</div><div class="ring"><b>{c["r"]}</b><span>of 5</span></div></div>
-<div class="row">{tile("Wind in the bay", c["wind"], c["gust"])}{tile("Outside the reef", c["seas"], c["marine"])}{tile("Sandbar knee-high", c["knee"], "best wading window")}
-<div class="go">Full forecast <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#04262d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div></div>
+<div class="row">
+<div class="t"><div class="lab">Wind</div><div class="val">{wind}</div></div>
+<div class="t"><div class="lab" style="display:flex;justify-content:space-between;align-items:center">Weather{icon}</div><div class="val sk">{lines(c["sky"])}</div></div>
+<div class="t"><div class="lab">Tide</div><div class="val">{lines(c["tides"])}</div></div>
+<div class="go">Full<br>forecast →</div></div>
 </div></body></html>"""
 
 
