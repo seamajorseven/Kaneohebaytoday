@@ -18,7 +18,7 @@ PICK = r"""(i = 0) => {
   const { days, fmtDay, kneeTxt, fmtTime } = window.kbt;
   const d = days[i || 0];
   if (!d || !d.r) return null;
-  const short = t => { t = (t || '').toLowerCase();
+  const short = t => { t = (t || '').toLowerCase(); if (t === '—') t = '';   // a half of the day that's already over
     return !t ? '' : /thunder|storm/.test(t) ? 'Storms' : /rain|shower/.test(t) ? 'Showers' : /mostly cloudy|cloudy|overcast/.test(t) ? 'Cloudy'
       : /partly|mostly sunny/.test(t) ? 'Partly sunny' : /sunny|clear/.test(t) ? 'Sunny' : t.replace(/\b\w/g, c => c.toUpperCase()); };
   const am = short(d.am && d.am.txt), pm = short(d.pm && d.pm.txt);
