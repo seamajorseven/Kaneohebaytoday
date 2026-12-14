@@ -236,7 +236,8 @@ function buildDay(date, ctx) {
   const pop = arr => Math.max(0, ...arr.map(h => h.probabilityOfPrecipitation?.value || 0));
   const landWindKt = Math.round(Math.max(0, ...daytime.map(h => mphMax(h.windSpeed))) * 0.869);
   const cwf = cwfForDate(ctx.cwf, date, ctx.todayStr);
-  const windKt = cwf?.windMax ?? (daytime.length ? landWindKt : null);
+  const marineKt = cwf?.windMax ?? null;                             // open water, out to 40 nm
+  const windKt = daytime.length ? landWindKt : marineKt;              // inside the bay: harbor forecast
   const windDir = daytime[0]?.windDirection || '';
   const seasMax = cwf?.seasMax ?? null;
   const popDay = pop(daytime);
@@ -255,7 +256,8 @@ function buildDay(date, ctx) {
   if (effWind != null) r -= effWind >= 25 ? 3 : effWind >= 20 ? 2 : effWind >= 15 ? 1 : 0;
   if (windKt != null && gustKt != null && gustKt - windKt >= 10) r -= 1;              // puffy, unpredictable
   if (popDay >= 60) r -= 1;
-  if (seasMax != null && seasMax >= 8 && r > 3) r = 3;
+  const roughOutside = (seasMax ?? 0) >= 8 || (marineKt ?? 0) >= 20;
+  if (roughOutside && r > 3) r = 3;                                 // bay may be fine, outside isn't
   if (seasMax != null && seasMax >= 14) r = Math.min(r, 2);      // big seas spill through the channels
   if (!cwf && r > 4) r = 4;                                       // past the marine forecast: don't promise a 5
   if (gustKt >= 30) r = Math.min(r, 2);
@@ -267,11 +269,11 @@ function buildDay(date, ctx) {
   const dirWord = /^(NE|ENE|E)$/.test(windDir) ? 'trades' : (windDir ? windDir + ' wind' : 'wind');
   const gusty = gustKt != null && windKt != null && gustKt >= windKt + 6;
   const facts = [];
-  if (windKt != null) facts.push(`${windKt} kt ${dirWord}${gusty ? ', gusts ' + gustKt : ''}`);
-  if (seasMax != null) facts.push(`${seasTxt(cwf)} past the reef`);
+  if (windKt != null) facts.push(`${windKt} kt ${dirWord} in the bay${gusty ? ', gusts ' + gustKt : ''}`);
+  if (seasMax != null) facts.push(`${seasTxt(cwf)} outside`);
   let head = r === 5 ? ((windKt ?? 99) <= 8 ? 'Glassy. Go.' : 'Great day on the bay')
     : r === 4 ? 'Nice day on the bay'
-    : r === 3 ? (seasMax != null && seasMax >= 8 ? 'Bay’s nice, outside’s junk' : 'Decent day, bit breezy')
+    : r === 3 ? (roughOutside ? 'Bay’s nice, outside’s junk' : 'Decent day, bit breezy')
     : r === 2 ? 'Choppy, stay close' : 'Sit this one out';
   let sub = facts.join(' · ') || 'Check the forecast';
   if (!cwf && r >= 3) sub = (facts[0] ? facts[0] + ' · ' : '') + 'early outlook';
@@ -310,7 +312,7 @@ function buildDay(date, ctx) {
   const temps = hours.filter(h => { const x = hourOf(new Date(h.startTime)); return x >= 6 && x < 18; }).map(h => h.temperature);
   const air = temps.length ? [Math.min(...temps), Math.max(...temps)] : null;
   const gustShow = gustKt != null && windKt != null && gustKt > windKt + 2 ? gustKt : null;
-  return { date, dayStr, sun, r, sub, head, gustKt, gustShow, air, windKt, windDir, landWindKt, cwf, seasMax, popDay, advisories, sca,
+  return { date, dayStr, sun, r, sub, head, gustKt, gustShow, air, windKt, marineKt, roughOutside, windDir, landWindKt, cwf, seasMax, popDay, advisories, sca,
     am: { txt: mode(am), pop: pop(am) }, pm: { txt: mode(pm), pop: pop(pm) },
     knee, dries, tideHead, tideSub, series, hilo, dive, vis, hasHourly: hours.length > 0 };
 }
@@ -343,7 +345,7 @@ function boatText(d, kind) {
     if (s >= 8) t.push('Skip the channel.');
     if (gusty) t.push(`Expect gusts to ${g} kt.`);
   } else {
-    t.push(w <= 15 && (s ?? 99) < 6 ? 'Good day to head outside too.' : 'Comfortable inside the bay.');
+    t.push(!d.roughOutside && d.cwf ? 'Good day to head outside too.' : 'Comfortable inside the bay.');
     if (s >= 8) t.push(`The channel and outside are lumpy with ${seasTxt(d.cwf)} seas.`);
     if (g >= 30) t.push(`Gusts near ${g} kt: watch your anchor.`);
   }
@@ -356,15 +358,15 @@ function boatHTML(d) {
 function renderDay(d) {
   const [label, color] = d.r ? RATING[d.r] : NO_RATING;
   if (!d.r) d.sub = 'Check weather.gov before heading out';
-  const windVal = d.windKt != null ? `${esc(d.windDir)} to ${d.windKt} kt` : '—';
-  const windSub = (d.gustShow ? `Gusts ${d.gustShow} kt · ` : '') + (d.cwf ? 'marine forecast' : (d.hasHourly ? 'land forecast at the harbor' : 'no forecast yet'));
+  const windVal = d.windKt != null ? `${esc(d.windDir)} ${d.windKt} kt` : '—';
+  const windSub = (d.gustShow ? `Gusts ${d.gustShow} kt · ` : '') + (d.hasHourly ? 'harbor forecast' : d.cwf ? 'open-water forecast' : 'no forecast yet');
   const seasVal = d.seasMax != null ? seasTxt(d.cwf) : '—';
-  const seasSub = d.seasMax == null ? 'Beyond the marine forecast' : d.seasMax >= 8 ? 'Skip the channel' : 'Outside the reef';
+  const seasSub = d.seasMax == null ? 'Beyond the marine forecast' : (d.marineKt != null ? `Wind to ${d.marineKt} kt` : '') + (d.roughOutside ? ' · skip the channel' : '');
   const amTxt = d.am.txt === '—' ? 'No forecast yet' : d.am.txt, pmTxt = d.pm.txt === '—' ? 'No forecast yet' : d.pm.txt;
   const factors = [
-    ['Wind (marine)', d.cwf ? d.cwf.windTxt || windVal : '—'],
-    ['Wind at the harbor', d.hasHourly ? `up to ${d.landWindKt} kt` : '—'],
+    ['Wind in the bay (harbor)', d.hasHourly ? `up to ${d.landWindKt} kt` : '—'],
     ['Gusts at the harbor (6a–6p)', d.gustKt ? `up to ${d.gustKt} kt` : '—'],
+    ['Wind outside (marine)', d.cwf ? d.cwf.windTxt || '—' : '—'],
     ['Seas outside the reef', seasVal],
     ['Advisories', d.advisories.length ? d.advisories.map(a => a.event).join(', ') : 'None'],
     ['Chance of rain (7a–5p)', d.hasHourly ? d.popDay + '%' : '—'],
@@ -387,8 +389,8 @@ function renderDay(d) {
     <div class="card ampm">${skyIcon(pmTxt)}<div><div class="lab">Afternoon</div><div class="val">${esc(pmTxt)}</div></div></div>
   </div>
   <div class="grid2">
-    <div class="card"><div class="lab">Wind</div><div class="val">${windVal}</div><div class="sub">${esc(windSub)}</div></div>
-    <div class="card"><div class="lab">Seas outside</div><div class="val">${seasVal}</div><div class="sub">${esc(seasSub)}</div></div>
+    <div class="card"><div class="lab">Wind in the bay</div><div class="val">${windVal}</div><div class="sub">${esc(windSub)}</div></div>
+    <div class="card"><div class="lab">Outside the reef</div><div class="val">${seasVal}</div><div class="sub">${esc(seasSub)}</div></div>
     <div class="card"><div class="lab">Sandbar</div><div class="val" style="color:var(--mint)">${!d.series.length ? '—' : d.knee.length ? 'Knee-high' : 'Off-depth'}</div><div class="sub">${esc(d.series.length ? kneeTxt(d) : 'Tide data unavailable')}${d.dries ? ' · dries ~' + fmtTime(d.dries.t) : ''}</div></div>
     <div class="card"><div class="lab">Dive</div><div class="val">${esc(d.dive)}</div><div class="sub">${esc(d.vis)}${d.dive === '—' ? '' : ' (estimate)'}</div></div>
   </div>
@@ -404,7 +406,7 @@ function renderWeek(days) {
     const label = d.r ? d.head : NO_RATING[0];
     return `<div class="wd"><div><div class="disp" style="font-weight:700;font-size:18px">${esc(fmtDay(d.date,{weekday:'short'}))}</div><div class="sub">${esc(fmtDay(d.date,{month:'short',day:'numeric'}))}</div></div>
       <div style="display:flex;flex-direction:column;gap:4px"><div style="display:flex;align-items:center;gap:8px"><span class="dot" style="background:${color}">${d.r ?? '–'}</span><b style="font-size:14px">${esc(label)}</b></div>
-      <div class="sub">${d.windKt != null ? 'Wind to ' + d.windKt + ' kt' + (d.gustShow ? ', gusts ' + d.gustShow : '') : 'Wind —'}${d.seasMax != null ? ' · seas ' + seasTxt(d.cwf) : ''}</div></div>
+      <div class="sub">${d.windKt != null ? 'Bay ' + d.windKt + ' kt' + (d.gustShow ? ', gusts ' + d.gustShow : '') : 'Wind —'}${d.seasMax != null ? ' · outside ' + seasTxt(d.cwf) : ''}</div></div>
       <div class="sub" style="text-align:right;color:var(--mint)">Knee-high<br>${esc(kneeTxt(d))}</div></div>`;
   }).join('') + '<p class="note">Days past the marine forecast use the land forecast at the harbor, so treat them as an early outlook.</p></div>';
 }
