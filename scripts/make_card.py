@@ -105,14 +105,14 @@ body{{margin:0;width:1080px;height:1920px;background:#04262d;color:#eaf6f4;font-
 .ring b{{font-size:100px;line-height:1}} .ring span{{font-size:32px;font-weight:700}}
 .t{{background:#0a3640;border-radius:36px;padding:30px 40px;display:flex;align-items:center;justify-content:space-between;gap:20px}}
 .lab{{font-size:36px;color:#7fe3d0;font-weight:700}} .val{{font-size:50px;font-weight:700;line-height:1.15}} .g{{font-weight:600;color:#a9c9c4}}
-.foot{{margin-top:auto;text-align:center}} .foot b{{display:block;font-size:44px;font-weight:800}} .foot span{{font-size:32px;color:#a9c9c4}}
+.foot{{margin-top:auto;text-align:center}} .foot b{{display:block;font-size:56px;font-weight:800;color:#7fe3d0}} .foot span{{font-size:32px;color:#a9c9c4}}
 </style></head><body><div class="wrap">
 <div class="top">{logo}<div><div class="brand">Kāneʻohe Bay<br>Today</div><div class="date">{esc(c["date"])}</div></div></div>
 <div class="hero"><div style="flex:1"><h1>{esc(c["head"])}</h1>{note}</div><div class="ring"><b>{c["r"]}</b><span>of 5</span></div></div>
 <div class="t"><div><div class="lab">Wind</div><div class="val">{wind}</div></div></div>
 <div class="t"><div><div class="lab">Weather</div><div class="val">{lines(c["sky"])}</div></div>{icon}</div>
 <div class="t"><div><div class="lab">Tide</div><div class="val">{" · ".join(esc(x) for x in c["tides"])}</div></div></div>
-<div class="foot"><b>Full forecast</b><span>seamajorseven.github.io/Kaneohebaytoday</span></div>
+<div class="foot"><b>@kaneohebaytoday</b><span>Follow for the daily bay call</span></div>
 </div></body></html>"""
 
 
