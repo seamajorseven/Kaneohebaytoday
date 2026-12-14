@@ -28,13 +28,15 @@ jobs:
         run: |
           pip install playwright==1.49.1
           python -m playwright install --with-deps chromium
+      - name: Check Health Department brown water advisories
+        run: python scripts/fetch_doh.py
       - name: Draw today's card
         run: python scripts/make_card.py share.png
       - name: Commit if it changed
         run: |
-          if [ -z "$(git status --porcelain -- share.png story.png card.json week.png feed.png)" ]; then echo "No change"; exit 0; fi
+          if [ -z "$(git status --porcelain -- share.png story.png card.json week.png feed.png doh.json)" ]; then echo "No change"; exit 0; fi
           git config user.name "kbt-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add share.png story.png card.json week.png feed.png
+          git add share.png story.png card.json week.png feed.png doh.json
           git commit -m "Daily card $(TZ=Pacific/Honolulu date +%Y-%m-%d)"
           git push

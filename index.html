@@ -349,28 +349,42 @@ function buildDay(date, ctx) {
   const gustKt = Math.max(gridGust, ctx.textGusts?.[dayStr] || 0) || null;
   const lateWind = Math.max(0, ...hours.filter(h => hourOf(new Date(h.startTime)) >= 15).map(h => mphMax(h.windSpeed) * 0.869)) - landWindKt;
 
-  // rating
-  let r = 5;
-  const effWind = windKt == null ? null : Math.max(windKt, gustKt >= 25 ? 20 : 0);    // gusts 25+ count as a 20+ kt day
-  if (effWind != null) r -= effWind >= 22 ? 3 : effWind >= 17 ? 2 : effWind >= 12 ? 1 : 0;
-  if (windKt != null && gustKt != null && gustKt - windKt >= 10 && effWind < 17) r -= 1;              // puffy, unpredictable
-  // showers forecast both morning and afternoon count even at a low %: it's a gray, drizzly day, not passing trade showers
+  // rating: the same rules for the morning (7a–12p) and the afternoon (12–5p); the day gets the better half
   const rainy = t => /shower|rain|drizzle|storm/i.test(t);
-  const showery = am.length > 0 && pm.length > 0 && rainy(mode(am)) && rainy(mode(pm));
-  const wet = popDay >= 40 || showery;
-  if (wet) r -= 1;                                                 // a real chance of showers
-  if (popDay >= 60) r -= 1;                                        // likely rain
+  const showery = am.length > 0 && pm.length > 0 && rainy(mode(am)) && rainy(mode(pm));   // gray all day, even at a low %
   const roughOutside = (seasMax ?? 0) >= 8 || (marineKt ?? 0) >= 20;
-  if (roughOutside && r > 3) r = 3;                                 // bay may be fine, outside isn't
-  if (seasMax != null && seasMax >= 14) r = Math.min(r, 2);      // big seas spill through the channels
-  const early = !cwf && r > 3;
-  if (early) r = 3;                                       // past the marine forecast: an early look only
-  if (gustKt >= 30) r = Math.min(r, 2);
-  if (gustKt >= 35) r = Math.min(r, 1);
-  if (sca.length) r = Math.min(r, 2);
-  if (brown) r = Math.min(r, 2);
-  r = Math.max(1, Math.min(5, r));
+  const textGust = ctx.textGusts?.[dayStr] || 0;
+  const rateHalf = (hrs, h0, h1) => {
+    if (!hrs.length && daytime.length) return null;
+    const w = hrs.length ? Math.round(Math.max(0, ...hrs.map(h => mphMax(h.windSpeed))) * 0.869) : windKt;
+    if (w == null) return null;
+    const t0 = new Date(dayStr + `T${String(h0).padStart(2, '0')}:00:00-10:00`), t1 = new Date(dayStr + `T${h1}:00:00-10:00`);
+    const g = (ctx.gusts || []).filter(x => x.t >= t0 && x.t < t1).reduce((m, x) => Math.max(m, x.kt), 0) || textGust || null;
+    const p = hrs.length ? pop(hrs) : popDay;
+    const adv = sca.some(a => new Date(a.onset || a.effective) < t1 && new Date(a.ends || a.expires) > t0);
+    let r = 5;
+    const eff = Math.max(w, g >= 25 ? 20 : 0);                       // gusts 25+ count as a 20+ kt day
+    r -= eff >= 22 ? 3 : eff >= 17 ? 2 : eff >= 12 ? 1 : 0;
+    if (g != null && g - w >= 10 && eff < 17) r -= 1;                // puffy, unpredictable
+    if (p >= 40 || showery) r -= 1;                                  // a real chance of showers
+    if (p >= 60) r -= 1;                                             // likely rain
+    if (roughOutside && r > 3) r = 3;                                // bay may be fine, outside isn't
+    if (seasMax != null && seasMax >= 14) r = Math.min(r, 2);        // big seas spill through the channels
+    if (!cwf && r > 3) r = 3;                                        // past the marine forecast: an early look only
+    if (g >= 30) r = Math.min(r, 2);
+    if (g >= 35) r = Math.min(r, 1);
+    if (adv) r = Math.min(r, 2);                                     // advisory in effect during these hours
+    if (brown) r = Math.min(r, 2);
+    return Math.max(1, Math.min(5, r));
+  };
+  const rAM = rateHalf(am, 7, 12), rPM = rateHalf(pm, 12, 17);
+  const isToday = dayStr === ctx.todayStr, afternoonNow = isToday && hourOf(new Date()) >= 12;
+  let r = afternoonNow && rPM != null ? rPM : Math.max(rAM ?? 0, rPM ?? 0) || null;
   if (windKt == null) r = null;                                    // never rate a day we have no forecast for
+  const split = r != null && !afternoonNow && rAM != null && rPM != null && rAM !== rPM ? { am: rAM, pm: rPM } : null;
+  const effWind = windKt == null ? null : Math.max(windKt, gustKt >= 25 ? 20 : 0);
+  const wet = popDay >= 40 || showery;
+  const early = !cwf && r === 3;
   const dirWord = /^(NE|ENE|E)$/.test(windDir) ? 'trades' : (windDir ? windDir + ' wind' : 'wind');
   const gusty = gustKt != null && windKt != null && gustKt >= windKt + 6;
   const facts = [];
@@ -382,9 +396,10 @@ function buildDay(date, ctx) {
     : r === 2 ? 'Choppy, stay close' : 'Sit this one out';
   let sub = facts.join(' · ') || 'Check the forecast';
   if (!cwf && r >= 3) sub = (facts[0] ? facts[0] + ' · ' : '') + 'early outlook';
-  if (lateWind >= 4 && r >= 3) sub += ' · go early';
+  if (split) sub = (split.am > split.pm ? 'Best before noon' : 'Better after noon') + ` · AM ${split.am}, PM ${split.pm}` + (facts[0] ? ' · ' + facts[0] : '');
+  else if (lateWind >= 4 && r >= 3) sub += ' · go early';
   if (showery && popDay < 40) sub += ' · showery';
-  if (sca.length) sub = sca[0].event + ' in effect';
+  if (sca.length) sub = sca[0].event + (split ? ` · AM ${split.am}, PM ${split.pm}` : ' in effect');
   if (brown) sub = 'Brown water advisory: stay out of the water';
 
   // tides
@@ -430,7 +445,7 @@ function buildDay(date, ctx) {
   const temps = hours.filter(h => { const x = hourOf(new Date(h.startTime)); return x >= 6 && x < 18; }).map(h => h.temperature);
   const air = temps.length ? [Math.min(...temps), Math.max(...temps)] : null;
   const gustShow = gustKt != null && windKt != null && gustKt > windKt + 2 ? gustKt : null;
-  return { date, dayStr, sun, r, sub, head, gustKt, gustShow, diveWhy, rainIn: daysOut <= 1 ? rain : null, air, windKt, marineKt, roughOutside, windDir, landWindKt, cwf, seasMax, popDay, advisories, sca,
+  return { date, dayStr, sun, r, split, sub, head, gustKt, gustShow, diveWhy, rainIn: daysOut <= 1 ? rain : null, air, windKt, marineKt, roughOutside, windDir, landWindKt, cwf, seasMax, popDay, advisories, sca,
     am: { txt: mode(am), pop: pop(am) }, pm: { txt: mode(pm), pop: pop(pm) },
     knee, dries, tideHead, tideSub, series, hilo, dive, vis, hasHourly: hours.length > 0, moon };
 }
@@ -648,7 +663,8 @@ async function load() {
       if (vals.length < 12) throw new Error('not enough rain reports');
       return { inches: vals.reduce((a, b) => a + b, 0) / 25.4, n: vals.length };
     }),
-    safe('DOH', async () => getJSON('https://eha-cloud.doh.hawaii.gov/cwb/api/events?format=json&type=Brown+Water+Advisory&status=&islandId=&keywords=&startDate=&endDate=', 'doh')),
+    // the Health Department blocks browsers, so the morning GitHub job saves its advisories here (doh.json)
+    safe('DOH', async () => { const j = await (await fetch('doh.json?t=' + Date.now(), { cache: 'no-store' })).json(); return j.ok && Date.now() - Date.parse(j.checked) < 18 * 36e5 ? j.data : null; }),
   ]);
 
   // Health Department: any open brown water advisory mentioning Kāneʻohe Bay
