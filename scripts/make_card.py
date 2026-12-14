@@ -127,7 +127,7 @@ body{{margin:0;width:1080px;height:1920px;background:#04262d;color:#eaf6f4;font-
 .grid{{display:grid;grid-template-columns:1fr 1fr;gap:16px}}
 .t{{background:#0a3640;border-radius:30px;padding:18px 26px;min-height:124px;box-sizing:border-box}}
 .lab{{font-size:28px;color:#7fe3d0;font-weight:700;display:flex;justify-content:space-between;align-items:center}} .val{{font-size:40px;font-weight:700;line-height:1.12;margin-top:6px}} .s{{font-size:26px;color:#a9c9c4;margin-top:4px}}
-.acts{{display:grid;grid-template-columns:repeat(6,1fr);gap:12px 10px}} .a{{position:relative;text-align:center}} .a svg{{display:block;margin:0 auto}} .a.no{{opacity:.32;filter:grayscale(.7)}} .a span{{display:block;font-size:19px;font-weight:600;margin-top:6px;white-space:nowrap}} .ok{{position:absolute;top:-6px;right:4px;width:38px;height:38px;border-radius:50%;background:#a6e88f;border:4px solid #04262d;display:flex;align-items:center;justify-content:center}} .ah{{font-size:30px;font-weight:700;color:#7fe3d0;display:flex;justify-content:space-between}} .ah small{{font-size:24px;color:#a9c9c4;font-weight:600}}
+.acts{{display:grid;grid-template-columns:repeat(6,1fr);gap:12px 10px}} .a{{position:relative;text-align:center}} .a svg{{display:block;margin:0 auto}} .a.no{{opacity:.32;filter:grayscale(.7)}} .none{{font-size:32px;color:#a9c9c4;font-weight:600;background:#0a3640;border-radius:26px;padding:22px 28px}} .a span{{display:block;font-size:22px;font-weight:600;margin-top:6px;white-space:nowrap}} .ok{{position:absolute;top:-6px;right:4px;width:38px;height:38px;border-radius:50%;background:#a6e88f;border:4px solid #04262d;display:flex;align-items:center;justify-content:center}} .ah{{font-size:30px;font-weight:700;color:#7fe3d0;display:flex;justify-content:space-between}} .ah small{{font-size:24px;color:#a9c9c4;font-weight:600}}
 .chips{{display:flex;flex-wrap:wrap;gap:12px}} .chips span{{background:#0a3640;border-radius:999px;padding:12px 22px;font-size:28px;font-weight:600}}
 .bite{{font-size:30px;font-weight:600;color:#a9c9c4}}
 .cta{{margin-top:auto;background:#7fe3d0;color:#04262d;border-radius:34px;padding:26px 34px;display:flex;align-items:center;justify-content:space-between;gap:20px}}
@@ -154,17 +154,18 @@ SHORT = {"fishing": "Fishing", "snorkel": "Snorkel", "spear": "Spear", "sandbar"
 
 
 def acts_html(c):
-    """The "Good for today" grid: every activity, the good ones bright with a check, the rest dimmed."""
+    """The "Good for today" row: only the activities that suit the day, bigger when there are few."""
     a = c.get("acts")
     if not a:
         return ""
-    check = '<div class="ok"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#04262d" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></div>'
-    cells = ""
-    for k, (_, svg) in ACTS.items():
-        good = bool(a.get(k))
-        cells += f'<div class="a{"" if good else " no"}">{svg.replace("<svg ", "<svg width=132 height=132 ", 1)}{check if good else ""}<span>{SHORT[k]}</span></div>'
-    n = sum(1 for v in a.values() if v)
-    return f'<div class="ah">Good for today <small>{n} of {len(a)}</small></div><div class="acts">{cells}</div>'
+    good = [k for k in ACTS if a.get(k)]
+    if not good:
+        return '<div class="ah">Good for today</div><div class="none">Rough one. Best enjoyed from shore today.</div>'
+    n = len(good)
+    size = 200 if n <= 4 else 160 if n <= 8 else 132          # fewer activities, bigger pictures
+    per_row = n if n <= 4 else -(-n // 2) if n <= 8 else 6     # balanced rows, never one left alone
+    cells = "".join(f'<div class="a" style="width:{960 // per_row - 10}px">{ACTS[k][1].replace("<svg ", f"<svg width={size} height={size} ", 1)}<span>{SHORT[k]}</span></div>' for k in good)
+    return f'<div class="ah">Good for today</div><div class="acts" style="display:flex;flex-wrap:wrap;justify-content:center">{cells}</div>'
 
 
 def _esc_story(s):
