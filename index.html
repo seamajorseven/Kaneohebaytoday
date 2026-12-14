@@ -63,6 +63,16 @@ h1{margin:2px 0 0;font-size:28px;line-height:1.05}
 .ampm svg{flex:none}
 .ampm .val{font-family:Inter,system-ui,sans-serif;font-size:15px;font-weight:600}
 .tide .val{font-size:20px}
+.a2hs{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:9;display:flex;gap:12px;align-items:center;background:#eaf6f4;color:#04262d;border-radius:18px;padding:12px 14px;box-shadow:0 8px 28px rgba(0,0,0,.35);max-width:520px;margin:0 auto}
+.a2hs[hidden]{display:none}
+.a2hs b{display:block;font-size:15px} .a2hs span{font-size:13px}
+.a2hs > div{flex:1}
+#a2hs-x{border:0;background:transparent;font-size:18px;color:#04262d;min-width:44px;min-height:44px;cursor:pointer}
+.a2hs-go{border:0;background:#04262d;color:#eaf6f4;font-weight:700;border-radius:999px;padding:8px 16px;margin-top:4px;cursor:pointer}
+
+.best{display:flex;gap:12px;align-items:center}
+.best .val{font-size:20px}
+
 .tide{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px}
 .tide svg{flex:none}
 .section{margin-top:18px;border-top:1px solid var(--line)}
@@ -105,6 +115,31 @@ h1{margin:2px 0 0;font-size:28px;line-height:1.05}
   <p class="note" id="sources"></p>
   <p class="note">Bay rating, sandbar depth, dive visibility and the Koʻolau sun time are estimates. Always check conditions yourself before launching.</p>
 </main>
+<div id="a2hs" class="a2hs" hidden role="dialog" aria-label="Add to Home Screen">
+  <img src="icons/logo.svg" width="40" height="40" alt="">
+  <div><b>Add Bay Today to your Home Screen</b><span id="a2hs-how">Tap your browser’s Share button <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-label="Share icon" style="vertical-align:-2px"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>, then “Add to Home Screen.”</span></div>
+  <button id="a2hs-x" aria-label="Close">✕</button>
+</div>
+<script>
+// one-time tip to save the site to the Home Screen (iPhone/iPad), or an Install button where the browser offers one
+(() => {
+  const box = document.getElementById('a2hs'), key = 'kbt-a2hs-done';
+  const seen = () => { try { return localStorage.getItem(key) === '1'; } catch { return false; } };
+  const done = () => { try { localStorage.setItem(key, '1'); } catch {} box.hidden = true; };
+  const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  document.getElementById('a2hs-x').onclick = done;
+  if (standalone || seen()) return;
+  if (/iPhone|iPad|iPod/.test(navigator.userAgent)) { setTimeout(() => box.hidden = false, 4000); return; }
+  addEventListener('beforeinstallprompt', e => {
+    e.preventDefault();
+    const how = document.getElementById('a2hs-how');
+    how.innerHTML = '<button class="a2hs-go">Install</button>';
+    how.firstChild.onclick = async () => { e.prompt(); await e.userChoice; done(); };
+    box.hidden = false;
+  });
+})();
+</script>
+
 
 <script>
 {
@@ -241,6 +276,54 @@ function skyIcon(txt) {
   return ICON.sun;
 }
 
+// ---------- moon: phase and solunar bite times (low precision, good to a few minutes) ----------
+const RADM = Math.PI / 180;
+function moonPos(t) {
+  const d = t / 864e5 - 10957.5;                                   // days since J2000.0
+  const L = 218.316 + 13.176396 * d, M = 134.963 + 13.064993 * d, F = 93.272 + 13.229350 * d;
+  const D = 297.850 + 12.190749 * d, Ms = 357.529 + 0.98560028 * d;
+  const lon = L + 6.289 * Math.sin(M * RADM) + 1.274 * Math.sin((2 * D - M) * RADM) + 0.658 * Math.sin(2 * D * RADM)
+    + 0.214 * Math.sin(2 * M * RADM) - 0.186 * Math.sin(Ms * RADM) - 0.114 * Math.sin(2 * F * RADM);
+  const lat = 5.128 * Math.sin(F * RADM) + 0.281 * Math.sin((M + F) * RADM) - 0.278 * Math.sin((F - M) * RADM);
+  const e = 23.4397 * RADM, l = lon * RADM, b = lat * RADM;
+  const ra = Math.atan2(Math.sin(l) * Math.cos(e) - Math.tan(b) * Math.sin(e), Math.cos(l));
+  const dec = Math.asin(Math.sin(b) * Math.cos(e) + Math.cos(b) * Math.sin(e) * Math.sin(l));
+  const sunM = 357.528 + 0.9856003 * d, sunLon = 280.460 + 0.9856474 * d + 1.915 * Math.sin(sunM * RADM) + 0.020 * Math.sin(2 * sunM * RADM);
+  return { ra, dec, d, elong: (((lon - sunLon) % 360) + 360) % 360 };
+}
+function moonAlt(t) {
+  const { ra, dec, d } = moonPos(t), phi = 21.4335 * RADM;
+  const H = (280.46061837 + 360.98564736629 * d - 157.8082) * RADM - ra;
+  const geo = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H));
+  return geo / RADM - 0.95 * Math.cos(geo);                         // minus parallax
+}
+function moonEvents(t0, t1) {                                       // rise, set, over (overhead), under (underfoot)
+  const step = 5 * 6e4, h0 = 0.125, out = [];
+  let pa = moonAlt(t0 - step), a = moonAlt(t0);
+  for (let t = t0; t < t1; t += step) {
+    const n = moonAlt(t + step);
+    if (a < h0 && n >= h0) out.push({ type: 'rise', t: t + step * (h0 - a) / (n - a) });
+    if (a >= h0 && n < h0) out.push({ type: 'set', t: t + step * (a - h0) / (a - n) });
+    if (a > pa && a >= n) out.push({ type: 'over', t });
+    if (a < pa && a <= n) out.push({ type: 'under', t });
+    pa = a; a = n;
+  }
+  return out;
+}
+function moonPhase(t) {
+  const el = moonPos(t).elong, illum = Math.round((1 - Math.cos(el * RADM)) / 2 * 100);
+  const near = (x, w = 12) => Math.abs(((el - x + 540) % 360) - 180) <= w;
+  const name = near(0) ? 'New moon' : near(90) ? 'First quarter' : near(180) ? 'Full moon' : near(270) ? 'Last quarter'
+    : el < 90 ? 'Waxing crescent' : el < 180 ? 'Waxing gibbous' : el < 270 ? 'Waning gibbous' : 'Waning crescent';
+  return { el, illum, name };
+}
+function moonSVG(el) {
+  const r = 11, c = 13, k = Math.cos(el * RADM), rx = Math.abs(k) * r, wax = el < 180;
+  const lit = `M${c} ${c - r} A${r} ${r} 0 0 ${wax ? 1 : 0} ${c} ${c + r} A${rx} ${r} 0 0 ${(wax ? k > 0 : k < 0) ? 0 : 1} ${c} ${c - r}Z`;
+  return `<svg width="30" height="30" viewBox="0 0 26 26" aria-hidden="true"><circle cx="${c}" cy="${c}" r="${r}" fill="#1d5560"/><path d="${lit}" fill="#eaf6f4"/></svg>`;
+}
+const hrTxt = h => { const x = ((h + 11) % 12) + 1; return x + (h % 24 < 12 ? 'a' : 'p'); };
+
 // ---------- build one day ----------
 function buildDay(date, ctx) {
   const dayStr = ymd(date);
@@ -258,6 +341,16 @@ function buildDay(date, ctx) {
   const windDir = daytime[0]?.windDirection || '';
   const seasMax = cwf?.seasMax ?? null;
   const popDay = pop(daytime);
+  // calmest 3-hour block between 6a and 6p (rain-heavy hours count as rougher)
+  const dayHrs = hours.filter(h => { const x = hourOf(new Date(h.startTime)); return x >= 6 && x < 18; })
+    .map(h => ({ h: Math.floor(hourOf(new Date(h.startTime))), kt: mphMax(h.windSpeed) * 0.869, pop: h.probabilityOfPrecipitation?.value || 0 }));
+  let best = null;
+  for (let i = 0; i + 3 <= dayHrs.length; i++) {
+    const w = dayHrs.slice(i, i + 3); if (w[2].h - w[0].h !== 2) continue;
+    const kt = Math.max(...w.map(x => x.kt)), score = kt + (Math.max(...w.map(x => x.pop)) >= 60 ? 3 : 0);
+    if (!best || score < best.score - 0.4) best = { s: w[0].h, e: w[0].h + 3, kt: Math.round(kt), score };
+  }
+  const moonT0 = midnight.getTime(), moon = { ...moonPhase(moonT0 + 12 * 36e5), ev: moonEvents(moonT0, moonT0 + 864e5) };
   const dayStartT = new Date(dayStr + 'T07:00:00-10:00'), dayEndT = new Date(dayStr + 'T17:00:00-10:00');
   const advisories = (ctx.alerts || []).filter(a => new Date(a.onset || a.effective) < dayEndT && new Date(a.ends || a.expires) > dayStartT);
   const sca = advisories.filter(a => /small craft|gale|storm warning|hurricane|tropical/i.test(a.event));
@@ -346,7 +439,7 @@ function buildDay(date, ctx) {
   const gustShow = gustKt != null && windKt != null && gustKt > windKt + 2 ? gustKt : null;
   return { date, dayStr, sun, r, sub, head, gustKt, gustShow, diveWhy, rainIn: daysOut <= 1 ? rain : null, air, windKt, marineKt, roughOutside, windDir, landWindKt, cwf, seasMax, popDay, advisories, sca,
     am: { txt: mode(am), pop: pop(am) }, pm: { txt: mode(pm), pop: pop(pm) },
-    knee, dries, tideHead, tideSub, series, hilo, dive, vis, hasHourly: hours.length > 0 };
+    knee, dries, tideHead, tideSub, series, hilo, dive, vis, hasHourly: hours.length > 0, best, moon };
 }
 
 // ---------- rendering ----------
@@ -417,6 +510,7 @@ function renderDay(d) {
     <div><div class="t">${esc(d.r ? d.head : label)}</div><div class="s">${esc(d.sub)}</div><span class="sr">Bay rating ${d.r ?? 'unavailable'}: ${esc(label)}</span></div>
     <div class="dial"><b>${d.r ?? '–'}</b><span>of 5</span></div>
   </div>
+  ${bestHTML(d)}
   <div class="grid2">
     <div class="card ampm">${skyIcon(amTxt)}<div><div class="lab">Morning</div><div class="val">${esc(amTxt)}</div></div></div>
     <div class="card ampm">${skyIcon(pmTxt)}<div><div class="lab">Afternoon</div><div class="val">${esc(pmTxt)}</div></div></div>
@@ -428,10 +522,27 @@ function renderDay(d) {
     <div class="card"><div class="lab">Dive</div><div class="val">${esc(d.dive)}</div><div class="sub">${esc(d.vis)}${d.dive === '—' ? '' : ' vis'}${d.diveWhy ? ' · ' + esc(d.diveWhy) : ' (estimate)'}</div></div>
   </div>
   <div class="card tide"><div><div class="lab">Tide</div><div class="val">${esc(d.tideHead)}</div><div class="sub">${esc(d.tideSub || 'Tide data unavailable')}</div></div>${tideSVG(d)}</div>
+  ${moonHTML(d)}
   ${section('cond', 'Full conditions', 'Wind, seas, advisories, rain, water', factors + marine)}
   ${section('boat', 'Your boat today', 'How today feels in a kayak, skiff or center console', boatHTML(d))}
   ${section('tips', 'Bay tips', 'Anchoring, wildlife, rules', tips + '<p class="sub" style="margin-top:8px">Injured turtle, seal or whale? NOAA hotline 1-888-256-9840</p>')}
   <div class="section"></div>`;
+}
+function bestHTML(d) {
+  const b = d.best; if (!b || d.windKt == null) return '';
+  const steady = b.kt >= d.landWindKt - 2;          // under 3 kt of difference isn’t worth planning around
+  const when = b.s < 12 && b.e > 12 ? hrTxt(b.s) + '–' + hrTxt(b.e) : hrTxt(b.s).slice(0, -1) + '–' + hrTxt(b.e);
+  const val = steady ? 'Steady all day' : when;
+  const why = steady ? `About ${b.kt} kt from morning to afternoon` : `~${b.kt} kt, vs up to ${d.landWindKt} kt later` .replace('later', b.s >= 12 ? 'earlier' : 'later');
+  return `<div class="card best" style="margin-top:8px"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#7fe3d0" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><div><div class="lab">Calmest window</div><div class="val">${esc(val)}</div><div class="sub">${esc(why)}</div></div></div>`;
+}
+function moonHTML(d) {
+  const m = d.moon; if (!m) return '';
+  const t = type => m.ev.filter(e => e.type === type).map(e => '~' + fmtTime(new Date(e.t)));
+  const major = [...t('over'), ...t('under')], minor = [...t('rise'), ...t('set')];
+  const sort = a => a.sort((x, y) => { const v = s => { const [h, mm] = s.slice(1, -1).split(':').map(Number); return (h % 12 + (s.endsWith('p') ? 12 : 0)) * 60 + mm; }; return v(x) - v(y); });
+  return `<div class="card best" style="margin-top:8px">${moonSVG(m.el)}<div><div class="lab">Moon &amp; bite times</div><div class="val">${esc(m.name)} · ${m.illum}%</div>
+    <div class="sub">Best: ${esc(sort(major).join(', ') || '—')} (moon over or under)<br>Good: ${esc(sort(minor).join(', ') || '—')} (moonrise, moonset)</div></div></div>`;
 }
 // the day's sky in one symbol: the wetter of morning and afternoon, with the rain chance under it
 function weekSky(d) {
