@@ -354,7 +354,10 @@ function buildDay(date, ctx) {
   const effWind = windKt == null ? null : Math.max(windKt, gustKt >= 25 ? 20 : 0);    // gusts 25+ count as a 20+ kt day
   if (effWind != null) r -= effWind >= 22 ? 3 : effWind >= 17 ? 2 : effWind >= 12 ? 1 : 0;
   if (windKt != null && gustKt != null && gustKt - windKt >= 10 && effWind < 17) r -= 1;              // puffy, unpredictable
-  const wet = popDay >= 40;
+  // showers forecast both morning and afternoon count even at a low %: it's a gray, drizzly day, not passing trade showers
+  const rainy = t => /shower|rain|drizzle|storm/i.test(t);
+  const showery = am.length > 0 && pm.length > 0 && rainy(mode(am)) && rainy(mode(pm));
+  const wet = popDay >= 40 || showery;
   if (wet) r -= 1;                                                 // a real chance of showers
   if (popDay >= 60) r -= 1;                                        // likely rain
   const roughOutside = (seasMax ?? 0) >= 8 || (marineKt ?? 0) >= 20;
@@ -380,6 +383,7 @@ function buildDay(date, ctx) {
   let sub = facts.join(' · ') || 'Check the forecast';
   if (!cwf && r >= 3) sub = (facts[0] ? facts[0] + ' · ' : '') + 'early outlook';
   if (lateWind >= 4 && r >= 3) sub += ' · go early';
+  if (showery && popDay < 40) sub += ' · showery';
   if (sca.length) sub = sca[0].event + ' in effect';
   if (brown) sub = 'Brown water advisory: stay out of the water';
 
