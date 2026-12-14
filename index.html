@@ -117,7 +117,7 @@ async function getJSON(url, label) {
 }
 async function safe(label, fn) {
   try { const v = await fn(); sources[label] = new Date(); return v; }
-  catch (e) { warnings.push(`Couldn't load ${label} right now.`); console.warn(label, e); return null; }
+  catch (e) { if (label !== 'DOH') warnings.push(`Couldn't load ${label} right now.`); console.warn(label, e); return null; }
 }
 
 // ---------- sun position (NOAA-style approximation) ----------
@@ -165,7 +165,8 @@ function cwfForDate(cwf, date, todayStr) {
   if (!cwf) return null;
   const isToday = ymd(date) === todayStr;
   const wd = fmtDay(date, { weekday: 'long' }).toUpperCase();
-  return cwf.periods.find(p => isToday ? /^(TODAY|REST OF TODAY|THIS AFTERNOON)$/.test(p.name) : p.name === wd) || null;
+  return cwf.periods.find(p => isToday ? /^(TODAY|REST OF TODAY|THIS AFTERNOON)$/.test(p.name) : false)
+      || cwf.periods.find(p => p.name === wd) || null;
 }
 
 // ---------- tides ----------
@@ -250,7 +251,18 @@ function buildDay(date, ctx) {
   const ref = new Date(dayStr + 'T07:00:00-10:00');
   const nextEv = (ctx.hilo || []).find(p => p.t > ref);
   const tideHead = nextEv ? (nextEv.type === 'L' ? '↓ Falling' : '↑ Rising') + ' till ' + fmtTime(nextEv.t) : '—';
-  const tideSub = hilo.filter(p => { const x = hourOf(p.t); return x >= 5 && x <= 20; }).map(p => (p.type === 'H' ? 'High ' : 'Low ') + p.v.toFixed(1) + ' ft ' + fmtTime(p.t)).join(' · ');
+  const dayCurve = series.filter(p => { const x = hourOf(p.t); return ymd(p.t) === dayStr && x >= 6 && x <= 18; });
+  let tideExtra = '';
+  if (dayCurve.length > 10) {
+    const lo = dayCurve.reduce((a, b) => b.v < a.v ? b : a), hi = dayCurve.reduce((a, b) => b.v > a.v ? b : a);
+    tideExtra = `Day low ~${lo.v.toFixed(1)} ft around ${fmtTime(lo.t)}`;
+    const after = dayCurve.filter(p => p.t >= lo.t);
+    const span = after.length ? Math.max(...after.map(p => p.v)) - Math.min(...after.map(p => p.v)) : 1;
+    if (after.length > 20 && span < 0.2) tideExtra += ' · nearly flat after';
+    if (hi.t > lo.t && hi.v - lo.v > 0.3) tideExtra += ` · up to ${hi.v.toFixed(1)} ft by ${fmtTime(hi.t)}`;
+  }
+  const tideSub0 = hilo.filter(p => { const x = hourOf(p.t); return x >= 5 && x <= 20; }).map(p => (p.type === 'H' ? 'High ' : 'Low ') + p.v.toFixed(1) + ' ft ' + fmtTime(p.t)).join(' · ');
+  const tideSub = [tideSub0, tideExtra].filter(Boolean).join(' · ');
 
   // dive (rough estimate until tuned with dive logs)
   let dive = 'Good', vis = '~25–40 ft';
@@ -293,7 +305,7 @@ function renderDay(d) {
     ['Seas outside the reef', seasVal],
     ['Advisories', d.advisories.length ? d.advisories.map(a => a.event).join(', ') : 'None'],
     ['Chance of rain (7a–5p)', d.hasHourly ? d.popDay + '%' : '—'],
-    ['Water quality', ctxState.brownWater ? 'Brown water advisory' : (ctxState.dohOk ? 'No advisory for the bay' : 'Couldn’t check')],
+    ['Water quality', ctxState.brownWater ? 'Brown water advisory' : (ctxState.dohOk ? 'No advisory for the bay' : 'Check DOH link below')],
   ].map(([a, b]) => `<div class="row"><span>${esc(a)}</span><b>${esc(b)}</b></div>`).join('');
   const marine = d.cwf ? `<p class="sub" style="margin-top:8px">NWS marine forecast: “${esc(d.cwf.body)}”</p>` : '';
   const month = +fmtDay(d.date, { month: 'numeric' });
@@ -368,7 +380,7 @@ async function load() {
     }),
     safe('tide highs and lows', async () => (await getJSON(COOPS + '&interval=hilo', 'tides')).predictions),
     safe('the tide curve', async () => (await getJSON(COOPS + '&interval=6', 'tide curve')).predictions),
-    safe('Health Department advisories', async () => getJSON('https://eha-cloud.doh.hawaii.gov/cwb/api/events?format=json&type=Brown+Water+Advisory&status=&islandId=&keywords=&startDate=&endDate=', 'doh')),
+    safe('DOH', async () => getJSON('https://eha-cloud.doh.hawaii.gov/cwb/api/events?format=json&type=Brown+Water+Advisory&status=&islandId=&keywords=&startDate=&endDate=', 'doh')),
   ]);
 
   // Health Department: any open brown water advisory mentioning Kāneʻohe Bay
@@ -395,8 +407,9 @@ async function load() {
   render();
   const when = Object.values(sources).length ? fmtTime(new Date()) : '—';
   $('warnings').innerHTML = warnings.map(w => `<div class="warn">${esc(w)}</div>`).join('') +
-    (ctxState.cwf?.headline ? `<div class="warn">${esc(ctxState.cwf.headline)}</div>` : '');
-  $('sources').innerHTML = `Updated ${esc(when)} HST from the <a href="https://www.weather.gov/hfo/">National Weather Service</a>, <a href="https://tidesandcurrents.noaa.gov/stationhome.html?id=${TIDE_STATION}">NOAA tides (Mokuoloe)</a> and the <a href="https://eha-cloud.doh.hawaii.gov/cwb/#!/landing">Hawaiʻi Department of Health</a>.`;
+    (ctxState.alerts || []).filter(a => new Date(a.ends || a.expires) > new Date()).map(a =>
+      `<div class="warn"><b>${esc(a.event)}</b> until ${esc(fmtDay(new Date(a.ends || a.expires), { weekday: 'short' }))} ${esc(fmtTime(new Date(a.ends || a.expires)))}</div>`).join('');
+  $('sources').innerHTML = `Updated ${esc(when)} HST from the <a href="https://www.weather.gov/hfo/">National Weather Service</a>, <a href="https://tidesandcurrents.noaa.gov/stationhome.html?id=${TIDE_STATION}">NOAA tides (Mokuoloe)</a> and the <a href="https://eha-cloud.doh.hawaii.gov/cwb/#!/landing">Hawaiʻi Department of Health</a>.${ctxState.dohOk ? '' : ' <b>Water quality:</b> <a href="https://eha-cloud.doh.hawaii.gov/cwb/#!/landing">check current DOH advisories</a>.'}`;
 }
 load();
 setInterval(() => { warnings.length = 0; load(); }, 30 * 60e3);   // refresh every 30 min while open
