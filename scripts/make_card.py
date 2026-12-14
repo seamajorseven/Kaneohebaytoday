@@ -7,6 +7,7 @@ existing share.png is left alone.
 Usage: python scripts/make_card.py [out.png]
 """
 import functools, http.server, json, sys, threading, time
+from activity_icons import ICONS as ACTS
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -42,6 +43,14 @@ PICK = r"""(i = 0) => {
     water: (() => { const w = window.kbt.water; return w && Date.now() - w.t < 6 * 36e5 ? Math.round(w.v) + '°F' : ''; })(),
     koolau: d.sun && d.sun.koolau ? fmtTime(d.sun.koolau) : '',
     moon: d.moon ? `${d.moon.name} ${d.moon.illum}%` : '',
+    acts: (() => {
+      const W = d.windKt, G = d.gustKt ?? W, sca = !!(d.sca && d.sca.length), dv = /Good|Fair/.test(d.dive || '');
+      if (W == null) return null;
+      const night = (d.hilo || []).some(p => p.type === 'L' && p.v <= 0.5 && d.sun && (+new Date(p.t) >= +d.sun.set || +new Date(p.t) <= +d.sun.rise));
+      return { fishing: d.r >= 2, snorkel: dv && W <= 15, spear: dv && !sca, sandbar: !!(d.knee && d.knee.length) && !sca && W <= 18,
+        tube: W <= 10 && d.r >= 3, offshore: d.cwf != null && d.seasMax != null && d.seasMax < 6 && (d.marineKt ?? 99) < 20 && !sca,
+        sup: W <= 10 && G < 16, kayak: W <= 14, canoe: W <= 15, kite: W >= 15 && W <= 25 && G < 32, sailing: W >= 8 && W <= 18 && !sca, torch: night };
+    })(),
     bite: d.moon ? d.moon.ev.filter(e => e.type === 'over' || e.type === 'under').sort((a, b) => a.t - b.t).map(e => fmtTime(new Date(e.t))) : [],
   };
 }"""
@@ -108,16 +117,17 @@ def story_html(c):
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet">
 <style>
 body{{margin:0;width:1080px;height:1920px;background:#04262d;color:#eaf6f4;font-family:Inter,sans-serif;overflow:hidden}}
-.wrap{{position:absolute;left:60px;right:60px;top:240px;bottom:250px;display:flex;flex-direction:column;gap:22px}}
+.wrap{{position:absolute;left:56px;right:56px;top:230px;bottom:240px;display:flex;flex-direction:column;gap:18px}}
 .top{{display:flex;align-items:center;gap:24px}} .brand{{font-size:54px;font-weight:800;line-height:1.02;letter-spacing:-.5px}} .date{{font-size:34px;font-weight:600;color:#7fe3d0;margin-top:6px}}
-.hero{{background:{color};color:#04262d;border-radius:40px;padding:32px 40px;display:flex;align-items:center;gap:28px}}
-.hero h1{{font-size:76px;line-height:1.02;margin:0;font-weight:800;letter-spacing:-1px}}
+.hero{{background:{color};color:#04262d;border-radius:40px;padding:26px 36px;display:flex;align-items:center;gap:28px}}
+.hero h1{{font-size:68px;line-height:1.02;margin:0;font-weight:800;letter-spacing:-1px}}
 .adv{{font-size:32px;font-weight:600;margin-top:10px}}
-.ring{{width:160px;height:160px;border-radius:50%;border:7px solid #04262d;display:flex;flex-direction:column;align-items:center;justify-content:center;flex:none}}
-.ring b{{font-size:84px;line-height:1}} .ring span{{font-size:28px;font-weight:700}}
+.ring{{width:140px;height:140px;border-radius:50%;border:7px solid #04262d;display:flex;flex-direction:column;align-items:center;justify-content:center;flex:none}}
+.ring b{{font-size:72px;line-height:1}} .ring span{{font-size:28px;font-weight:700}}
 .grid{{display:grid;grid-template-columns:1fr 1fr;gap:16px}}
-.t{{background:#0a3640;border-radius:30px;padding:22px 28px;min-height:138px;box-sizing:border-box}}
+.t{{background:#0a3640;border-radius:30px;padding:18px 26px;min-height:124px;box-sizing:border-box}}
 .lab{{font-size:28px;color:#7fe3d0;font-weight:700;display:flex;justify-content:space-between;align-items:center}} .val{{font-size:40px;font-weight:700;line-height:1.12;margin-top:6px}} .s{{font-size:26px;color:#a9c9c4;margin-top:4px}}
+.acts{{display:grid;grid-template-columns:repeat(6,1fr);gap:12px 10px}} .a{{position:relative;text-align:center}} .a svg{{display:block;margin:0 auto}} .a.no{{opacity:.32;filter:grayscale(.7)}} .a span{{display:block;font-size:19px;font-weight:600;margin-top:6px;white-space:nowrap}} .ok{{position:absolute;top:-6px;right:4px;width:38px;height:38px;border-radius:50%;background:#a6e88f;border:4px solid #04262d;display:flex;align-items:center;justify-content:center}} .ah{{font-size:30px;font-weight:700;color:#7fe3d0;display:flex;justify-content:space-between}} .ah small{{font-size:24px;color:#a9c9c4;font-weight:600}}
 .chips{{display:flex;flex-wrap:wrap;gap:12px}} .chips span{{background:#0a3640;border-radius:999px;padding:12px 22px;font-size:28px;font-weight:600}}
 .bite{{font-size:30px;font-weight:600;color:#a9c9c4}}
 .cta{{margin-top:auto;background:#7fe3d0;color:#04262d;border-radius:34px;padding:26px 34px;display:flex;align-items:center;justify-content:space-between;gap:20px}}
@@ -129,14 +139,32 @@ body{{margin:0;width:1080px;height:1920px;background:#04262d;color:#eaf6f4;font-
 <div class="grid">
 {tile("Wind in the bay", c["wind"], c["gust"])}{tile("Outside the reef", c["seas"])}
 {tile("Weather", c["sky"][0], extra=icon)}{tile("Tide", c["tides"][0], " · ".join(c["tides"][1:]))}
-{tile("Sandbar knee-high", c.get("knee") or "Not today")}{tile("Dive", c["dive"], c.get("vis", ""))}
 </div>
+{acts_html(c)}
 <div class="chips">{"".join(f"<span>{esc(x)}</span>" for x in chips)}</div>
 {f'<div class="bite">🎣 {esc(bite)}</div>' if bite else ""}
 <div class="cta"><div><b>Full forecast: link in bio</b><span>7-day outlook · tide chart · dive · bite times</span></div>
 <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#04262d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></div>
 <div class="handle">@kaneohebaytoday</div>
 </div></body></html>"""
+
+
+SHORT = {"fishing": "Fishing", "snorkel": "Snorkel", "spear": "Spear", "sandbar": "Sandbar", "tube": "Tube", "offshore": "Offshore",
+         "sup": "SUP", "kayak": "Kayak", "canoe": "Canoe", "kite": "Kite/foil", "sailing": "Sailing", "torch": "Torching"}
+
+
+def acts_html(c):
+    """The "Good for today" grid: every activity, the good ones bright with a check, the rest dimmed."""
+    a = c.get("acts")
+    if not a:
+        return ""
+    check = '<div class="ok"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#04262d" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></div>'
+    cells = ""
+    for k, (_, svg) in ACTS.items():
+        good = bool(a.get(k))
+        cells += f'<div class="a{"" if good else " no"}">{svg.replace("<svg ", "<svg width=132 height=132 ", 1)}{check if good else ""}<span>{SHORT[k]}</span></div>'
+    n = sum(1 for v in a.values() if v)
+    return f'<div class="ah">Good for today <small>{n} of {len(a)}</small></div><div class="acts">{cells}</div>'
 
 
 def _esc_story(s):
@@ -183,7 +211,7 @@ def week_html(week):
 
 def feed_html(c):
     """Portrait feed post for a standout day: the story card, cropped to 4:5."""
-    return story_html(c).replace("height:1920px", "height:1350px").replace("top:240px;bottom:250px", "top:50px;bottom:50px").replace("gap:22px", "gap:16px").replace("</style>", ".handle,.bite{display:none}</style>")
+    return story_html(c).replace("height:1920px", "height:1350px").replace("top:230px;bottom:240px", "top:44px;bottom:44px").replace("gap:18px", "gap:14px").replace("</style>", ".handle,.bite,.chips{display:none}</style>")
 
 
 def build_feed(page, root):
