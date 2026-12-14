@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kāneʻohe Bay Today</title>
+<meta name="description" content="Daily Kāneʻohe Bay conditions: bay rating, wind, seas, tides, sandbar depth, diving and water quality.">
+<meta name="theme-color" content="#04262d">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#04262d;--card:#0a3640;--line:#1d5560;--ink:#eaf6f4;--dim:#8fb8b3;--soft:#a9c9c4;--mint:#7fe3d0;
+  --r5:#a6e88f;--r4:#7fe3d0;--r3:#9ed3f2;--r2:#f2d28b;--r1:#f4a08a}
+*{box-sizing:border-box;min-width:0}
+html{background:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:520px;margin:0 auto;padding:max(20px,env(safe-area-inset-top)) 16px 40px}
+h1,h2,.disp{font-family:"Space Grotesk",system-ui,sans-serif}
+button{font:inherit;color:inherit}
+a{color:var(--mint)}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:4px 4px 14px}
+.brand{font-size:14px;font-weight:600;color:var(--mint)}
+h1{margin:2px 0 0;font-size:28px;line-height:1.05}
+.sun{font-size:12px;color:var(--dim);text-align:right;line-height:1.5;flex:none}
+.tabs{display:flex;gap:8px;margin:0 4px 14px}
+.tabs button{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:transparent;font-weight:600;cursor:pointer}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.verdict{border-radius:24px;padding:20px 22px;color:#04262d;display:flex;justify-content:space-between;align-items:center;gap:14px}
+.verdict .t{font-family:"Space Grotesk",system-ui,sans-serif;font-size:32px;font-weight:700;line-height:1.02}
+.verdict .s{font-size:15px;font-weight:600;margin-top:6px}
+.dial{width:78px;height:78px;border-radius:50%;border:3px solid #04262d;display:flex;flex-direction:column;align-items:center;justify-content:center;flex:none}
+.dial b{font-family:"Space Grotesk",system-ui,sans-serif;font-size:32px;line-height:1}
+.dial span{font-size:12px;font-weight:600}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
+.card{background:var(--card);border-radius:16px;padding:14px}
+.lab{font-size:12px;font-weight:600;color:var(--dim)}
+.val{font-family:"Space Grotesk",system-ui,sans-serif;font-size:22px;font-weight:700;line-height:1.15}
+.sub{font-size:12px;color:var(--soft)}
+.ampm{display:flex;align-items:center;gap:10px}
+.ampm svg{flex:none}
+.ampm .val{font-family:Inter,system-ui,sans-serif;font-size:15px;font-weight:600}
+.tide .val{font-size:20px}
+.tide{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px}
+.tide svg{flex:none}
+.section{margin-top:18px;border-top:1px solid var(--line)}
+.section>button{width:100%;min-height:52px;display:flex;align-items:center;gap:10px;background:none;border:0;padding:0 4px;text-align:left;cursor:pointer}
+.section>button span{flex:1}
+.section>button small{display:block;color:var(--dim);font-size:12px}
+.section .body{padding:2px 4px 14px;display:none}
+.section.open .body{display:block}
+.section.open .chev{transform:rotate(180deg)}
+.chev{transition:transform .2s}
+.row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.row:first-child{border-top:0}
+.row b{font-weight:600;text-align:right}
+.week .wd{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:10px;align-items:center;padding:12px;border-radius:14px;background:var(--card);margin-bottom:8px}
+.dot{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;color:#04262d;font-weight:700;font-size:14px;flex:none}
+.note{font-size:12px;color:var(--dim);margin-top:14px;line-height:1.5}
+.warn{background:#3a2f17;color:#f7e2b0;border-radius:12px;padding:10px 12px;font-size:13px;margin-bottom:8px}
+.skeleton{opacity:.5}
+.tip{padding:8px 0;border-top:1px solid var(--line)}
+.tip:first-child{border-top:0}
+.tip b{display:block;font-size:14px}
+.tip span{font-size:13px;color:var(--soft)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <div><div class="brand">Kāneʻohe Bay Today</div><h1 id="date">Loading…</h1></div>
+    <div class="sun" id="sun"></div>
+  </div>
+  <div class="tabs" role="group" aria-label="Day">
+    <button data-tab="0" aria-pressed="true">Today</button>
+    <button data-tab="1" aria-pressed="false">Tomorrow</button>
+    <button data-tab="week" aria-pressed="false">7 days</button>
+  </div>
+  <div id="warnings"></div>
+  <div id="view"><div class="card skeleton">Pulling the latest forecast, tides and advisories…</div></div>
+  <p class="note" id="sources"></p>
+  <p class="note">Bay rating, sandbar depth, dive visibility and the Koʻolau sun time are estimates. Always check conditions yourself before launching.</p>
+</main>
+
+<script>
+{
+// ---------- config ----------
+const LAT = 21.4335, LON = -157.8082;          // Heʻeia Kea harbor
+const TIDE_STATION = '1612480';                 // NOAA Mokuoloe, Kāneʻohe Bay
+const MARINE_ZONE = 'PHZ114';                   // Oahu Windward Waters
+const TZ = 'Pacific/Honolulu';
+const KOOLAU_ALT = 8.5;                         // degrees of sky the ridge blocks from the harbor (calibrate!)
+const KNEE = [1.2, 1.8];                        // tide ft ≈ depth on the bar; knee-high band
+const NO_RATING = ['Forecast unavailable', '#c9d6d4'];
+const RATING = {5:['Great day on the bay','var(--r5)'],4:['Good all around','var(--r4)'],3:['Good inside the reef','var(--r3)'],2:['Choppy, stay close','var(--r2)'],1:['Sit this one out','var(--r1)']};
+
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const warnings = [];
+const sources = {};
+
+// ---------- time helpers (always Hawaiʻi time) ----------
+const hstParts = d => Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false,weekday:'long'}).formatToParts(d).map(p=>[p.type,p.value]));
+const ymd = d => { const p = hstParts(d); return `${p.year}-${p.month}-${p.day}`; };
+const hourOf = d => { const p = hstParts(d); return (+p.hour % 24) + (+p.minute)/60; };
+const fmtTime = d => new Intl.DateTimeFormat('en-US',{timeZone:TZ,hour:'numeric',minute:'2-digit'}).format(d).replace(' AM','a').replace(' PM','p');
+const fmtDay = (d, opts) => new Intl.DateTimeFormat('en-US',{timeZone:TZ,...opts}).format(d);
+const hst = s => new Date(s.replace(' ', 'T') + ':00-10:00');   // NOAA "2026-12-14 06:17" in HST
+const addDays = (d, n) => new Date(d.getTime() + n * 864e5);
+
+// ---------- fetch helpers ----------
+async function getJSON(url, label) {
+  const r = await fetch(url, { headers: { Accept: 'application/geo+json, application/json' } });
+  if (!r.ok) throw new Error(`${label}: HTTP ${r.status}`);
+  return r.json();
+}
+async function safe(label, fn) {
+  try { const v = await fn(); sources[label] = new Date(); return v; }
+  catch (e) { warnings.push(`Couldn't load ${label} right now.`); console.warn(label, e); return null; }
+}
+
+// ---------- sun position (NOAA-style approximation) ----------
+function sunAlt(date) {
+  const d = (date - Date.UTC(2000,0,1,12)) / 864e5;
+  const g = (357.529 + 0.98560028*d) * Math.PI/180, q = 280.459 + 0.98564736*d;
+  const L = (q + 1.915*Math.sin(g) + 0.020*Math.sin(2*g)) * Math.PI/180, e = (23.439 - 0.00000036*d) * Math.PI/180;
+  const ra = Math.atan2(Math.cos(e)*Math.sin(L), Math.cos(L)), dec = Math.asin(Math.sin(e)*Math.sin(L));
+  const gmst = (18.697374558 + 24.06570982441908*d) % 24, ha = (gmst*15 + LON) * Math.PI/180 - ra, la = LAT*Math.PI/180;
+  return Math.asin(Math.sin(la)*Math.sin(dec) + Math.cos(la)*Math.cos(dec)*Math.cos(ha)) * 180/Math.PI;
+}
+function sunTimes(dayStart) {           // dayStart = HST midnight
+  let rise, set, koolau, prev = sunAlt(dayStart);
+  for (let m = 1; m <= 1440; m++) {
+    const t = new Date(dayStart.getTime() + m*6e4), a = sunAlt(t);
+    if (!rise && prev < -0.833 && a >= -0.833) rise = t;
+    if (rise && !koolau && m > 720 && prev > KOOLAU_ALT && a <= KOOLAU_ALT) koolau = t;
+    if (rise && !set && m > 720 && prev > -0.833 && a <= -0.833) set = t;
+    prev = a;
+  }
+  return { rise, set, koolau };
+}
+
+// ---------- parsing ----------
+const mphMax = s => Math.max(...(String(s).match(/\d+/g) || [0]).map(Number));
+function parseCWF(text) {
+  // Pull the Oahu Windward Waters section and split into periods.
+  const start = text.search(/Oahu Windward Waters-/i);
+  if (start < 0) return null;
+  let sec = text.slice(start);
+  const end = sec.indexOf('$$'); if (end > 0) sec = sec.slice(0, end);
+  const headline = (sec.match(/\.\.\.([A-Z][^.]*(ADVISORY|WARNING)[^.]*)\.\.\./) || [])[1] || '';
+  const periods = [];
+  sec.replace(/\n\s*/g, ' ').replace(/\.([A-Z][A-Z ]+?)\.\.\.(.*?)(?=\s\.[A-Z][A-Z ]+?\.\.\.|$)/g, (_, name, body) => {
+    const kts = (body.match(/(\d+)\s*(?:to\s*(\d+)\s*)?knots/i) || []);
+    const seas = (body.match(/Seas\s+(?:(\d+)\s+to\s+(\d+)|(?:around|up to|to)?\s*(\d+))\s+feet/i) || []);
+    periods.push({ name: name.trim(), body: body.trim(),
+      windMax: kts.length ? +(kts[2] || kts[1]) : null,
+      windTxt: (body.match(/^[^.]*knots/i) || [''])[0].replace(/winds?/i, '').replace(/\s+/g, ' ').trim(),
+      seasMin: seas.length ? +(seas[1] || seas[3]) : null, seasMax: seas.length ? +(seas[2] || seas[3] || seas[1]) : null });
+  });
+  return { headline, periods };
+}
+function cwfForDate(cwf, date, todayStr) {
+  if (!cwf) return null;
+  const isToday = ymd(date) === todayStr;
+  const wd = fmtDay(date, { weekday: 'long' }).toUpperCase();
+  return cwf.periods.find(p => isToday ? /^(TODAY|REST OF TODAY|THIS AFTERNOON)$/.test(p.name) : p.name === wd) || null;
+}
+
+// ---------- tides ----------
+function tideAt(series, t) {
+  if (!series.length) return null;
+  let i = series.findIndex(p => p.t >= t); if (i <= 0) return series[Math.max(0, i)].v;
+  const a = series[i-1], b = series[i]; return a.v + (b.v - a.v) * (t - a.t) / (b.t - a.t);
+}
+function kneeWindows(series, from, to) {
+  const out = []; let cur = null;
+  for (const p of series) {
+    if (p.t < from || p.t > to) continue;
+    const ok = p.v >= KNEE[0] && p.v <= KNEE[1];
+    if (ok && !cur) cur = [p.t, p.t]; else if (ok) cur[1] = p.t; else if (cur) { out.push(cur); cur = null; }
+  }
+  if (cur) out.push(cur);
+  return out.filter(w => w[1] - w[0] >= 20*6e4);
+}
+
+// ---------- icons ----------
+const ICON = {
+  rain: '<svg width="30" height="30" viewBox="0 0 48 48" fill="none" stroke="#eaf6f4" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 30h20a8 8 0 0 0 0-16 11 11 0 0 0-21 3 7 7 0 0 0 1 13z"/><path d="M17 36l-2 5M25 36l-2 5M33 36l-2 5"/></svg>',
+  cloud: '<svg width="30" height="30" viewBox="0 0 48 48" fill="none" stroke="#eaf6f4" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 34h20a8 8 0 0 0 0-16 11 11 0 0 0-21 3 7 7 0 0 0 1 13z"/></svg>',
+  partsun: '<svg width="30" height="30" viewBox="0 0 48 48" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="17" cy="16" r="6" stroke="#f7d98b"/><path d="M17 4v3M5 16h3M8.5 7.5l2 2M25.5 7.5l-2 2" stroke="#f7d98b"/><path d="M18 38h18a7 7 0 0 0 0-14 10 10 0 0 0-19 3 6 6 0 0 0 1 11z" stroke="#eaf6f4"/></svg>',
+  sun: '<svg width="30" height="30" viewBox="0 0 48 48" fill="none" stroke="#f7d98b" stroke-width="3.5" stroke-linecap="round" aria-hidden="true"><circle cx="24" cy="24" r="8"/><path d="M24 6v5M24 37v5M6 24h5M37 24h5M11 11l3.5 3.5M33.5 33.5L37 37M11 37l3.5-3.5M33.5 14.5L37 11"/></svg>',
+  chev: '<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8fb8b3" stroke-width="2.2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'
+};
+function skyIcon(txt) {
+  const t = txt.toLowerCase();
+  if (/no forecast/.test(t)) return ICON.cloud.replace('#eaf6f4', '#5f8a88');
+  if (/shower|rain|storm/.test(t)) return ICON.rain;
+  if (/mostly cloudy|cloudy|overcast/.test(t)) return ICON.cloud;
+  if (/partly|mostly sunny|partly cloudy/.test(t)) return ICON.partsun;
+  return ICON.sun;
+}
+
+// ---------- build one day ----------
+function buildDay(date, ctx) {
+  const dayStr = ymd(date);
+  const midnight = new Date(dayStr + 'T00:00:00-10:00');
+  const sun = sunTimes(midnight);
+  const hours = (ctx.hourly || []).filter(h => ymd(new Date(h.startTime)) === dayStr);
+  const daytime = hours.filter(h => { const x = hourOf(new Date(h.startTime)); return x >= 7 && x < 17; });
+  const am = daytime.filter(h => hourOf(new Date(h.startTime)) < 12), pm = daytime.filter(h => hourOf(new Date(h.startTime)) >= 12);
+  const mode = arr => { const c = {}; arr.forEach(h => c[h.shortForecast] = (c[h.shortForecast]||0)+1); return Object.entries(c).sort((a,b)=>b[1]-a[1])[0]?.[0] || '—'; };
+  const pop = arr => Math.max(0, ...arr.map(h => h.probabilityOfPrecipitation?.value || 0));
+  const landWindKt = Math.round(Math.max(0, ...daytime.map(h => mphMax(h.windSpeed))) * 0.869);
+  const cwf = cwfForDate(ctx.cwf, date, ctx.todayStr);
+  const windKt = cwf?.windMax ?? (daytime.length ? landWindKt : null);
+  const windDir = daytime[0]?.windDirection || '';
+  const seasMax = cwf?.seasMax ?? null;
+  const popDay = pop(daytime);
+  const dayStartT = new Date(dayStr + 'T07:00:00-10:00'), dayEndT = new Date(dayStr + 'T17:00:00-10:00');
+  const advisories = (ctx.alerts || []).filter(a => new Date(a.onset || a.effective) < dayEndT && new Date(a.ends || a.expires) > dayStartT);
+  const sca = advisories.filter(a => /small craft|gale|storm warning|hurricane|tropical/i.test(a.event));
+  const brown = ctx.brownWater;
+  const lateWind = Math.max(0, ...hours.filter(h => hourOf(new Date(h.startTime)) >= 15).map(h => mphMax(h.windSpeed) * 0.869)) - landWindKt;
+
+  // rating
+  let r = 5;
+  if (windKt != null) r -= windKt >= 25 ? 3 : windKt >= 20 ? 2 : windKt >= 15 ? 1 : 0;
+  if (popDay >= 60) r -= 1;
+  if (seasMax != null && seasMax >= 8 && r > 3) r = 3;
+  if (seasMax != null && seasMax >= 14) r = Math.min(r, 2);      // big seas spill through the channels
+  if (!cwf && r > 4) r = 4;                                       // past the marine forecast: don't promise a 5
+  if (sca.length) r = Math.min(r, 2);
+  if (brown) r = Math.min(r, 2);
+  r = Math.max(1, Math.min(5, r));
+  if (windKt == null) r = null;                                    // never rate a day we have no forecast for
+  let sub = r >= 4 ? 'Enjoy the bay' : r === 3 ? 'Stay in the bay today' : r === 2 ? 'Short trips close to the harbor' : 'Rough out there today';
+  if (seasMax != null && seasMax >= 8 && r >= 2) sub = 'Skip the channel today';
+  if (!cwf && r >= 3) sub = 'Early outlook';
+  if (lateWind >= 4 && r >= 3) sub = 'Go early, back by 4pm';
+  if (sca.length) sub = sca[0].event + ' in effect';
+  if (brown) sub = 'Brown water advisory: stay out of the water';
+
+  // tides
+  const series = (ctx.tide6 || []).filter(p => ymd(p.t) === dayStr || Math.abs(p.t - midnight) < 864e5 * 1.2);
+  const hilo = (ctx.hilo || []).filter(p => ymd(p.t) === dayStr);
+  const knee = kneeWindows(series, new Date(Math.max(sun.rise, new Date(dayStr+'T06:30:00-10:00'))), sun.set || dayEndT);
+  const dries = series.filter(p => p.t > sun.rise && p.t < sun.set && p.v <= 0)[0];
+  const ref = new Date(dayStr + 'T07:00:00-10:00');
+  const nextEv = (ctx.hilo || []).find(p => p.t > ref);
+  const tideHead = nextEv ? (nextEv.type === 'L' ? '↓ Falling' : '↑ Rising') + ' till ' + fmtTime(nextEv.t) : '—';
+  const tideSub = hilo.filter(p => { const x = hourOf(p.t); return x >= 5 && x <= 20; }).map(p => (p.type === 'H' ? 'High ' : 'Low ') + p.v.toFixed(1) + ' ft ' + fmtTime(p.t)).join(' · ');
+
+  // dive (rough estimate until tuned with dive logs)
+  let dive = 'Good', vis = '~25–40 ft';
+  if ((windKt ?? 0) >= 15 || popDay >= 40) { dive = 'Fair'; vis = '~15–25 ft'; }
+  if ((windKt ?? 0) >= 22 || popDay >= 70) { dive = 'Poor'; vis = '~10–20 ft'; }
+  if (windKt == null) { dive = '—'; vis = 'Needs the forecast'; }
+  if (brown) { dive = 'Stay out'; vis = 'Brown water advisory'; }
+
+  return { date, dayStr, sun, r, sub, windKt, windDir, landWindKt, cwf, seasMax, popDay, advisories, sca,
+    am: { txt: mode(am), pop: pop(am) }, pm: { txt: mode(pm), pop: pop(pm) },
+    knee, dries, tideHead, tideSub, series, hilo, dive, vis, hasHourly: hours.length > 0 };
+}
+
+// ---------- rendering ----------
+function tideSVG(d) {
+  const W = 150, H = 54, t0 = new Date(d.dayStr + 'T06:00:00-10:00').getTime(), t1 = t0 + 12*36e5;
+  const pts = d.series.filter(p => p.t >= t0 && p.t <= t1);
+  if (pts.length < 3) return '';
+  const vs = pts.map(p => p.v), lo = Math.min(...vs) - .1, hi = Math.max(...vs) + .1;
+  const x = t => 4 + (t - t0) / (t1 - t0) * (W - 8), y = v => 4 + (1 - (v - lo) / (hi - lo)) * (H - 18);
+  const path = pts.map((p, i) => (i ? 'L' : 'M') + x(p.t).toFixed(1) + ',' + y(p.v).toFixed(1)).join('');
+  const dots = d.hilo.filter(p => p.t >= t0 && p.t <= t1).map(p => `<circle cx="${x(p.t).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="3.5" fill="#7fe3d0"/>`).join('');
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Tide curve 6am to 6pm"><path d="${path}" fill="none" stroke="#7fe3d0" stroke-width="2.5" stroke-linecap="round"/>${dots}<text x="4" y="${H-1}" fill="#8fb8b3" font-size="9">6a</text><text x="${W/2}" y="${H-1}" fill="#8fb8b3" font-size="9" text-anchor="middle">12p</text><text x="${W-4}" y="${H-1}" fill="#8fb8b3" font-size="9" text-anchor="end">6p</text></svg>`;
+}
+const kneeTxt = d => d.knee.length ? d.knee.map(w => fmtTime(w[0]) + '–' + fmtTime(w[1])).join(', ') : 'Not today';
+function section(id, title, sub, body) {
+  return `<div class="section" id="s-${id}"><button aria-expanded="false" data-sec="${id}"><span>${esc(title)}<small>${esc(sub)}</small></span>${ICON.chev}</button><div class="body">${body}</div></div>`;
+}
+function renderDay(d) {
+  const [label, color] = d.r ? RATING[d.r] : NO_RATING;
+  if (!d.r) d.sub = 'Check weather.gov before heading out';
+  const windVal = d.windKt != null ? `${esc(d.windDir)} to ${d.windKt} kt` : '—';
+  const windSub = d.cwf ? 'Marine forecast, windward waters' : (d.hasHourly ? 'Land forecast at the harbor' : 'No forecast yet');
+  const seasVal = d.seasMax != null ? `${d.cwf.seasMin}–${d.seasMax} ft` : '—';
+  const seasSub = d.seasMax == null ? 'Beyond the marine forecast' : d.seasMax >= 8 ? 'Skip the channel' : 'Outside the reef';
+  const amTxt = d.am.txt === '—' ? 'No forecast yet' : d.am.txt, pmTxt = d.pm.txt === '—' ? 'No forecast yet' : d.pm.txt;
+  const factors = [
+    ['Wind (marine)', d.cwf ? d.cwf.windTxt || windVal : '—'],
+    ['Wind at the harbor', d.hasHourly ? `up to ${d.landWindKt} kt` : '—'],
+    ['Seas outside the reef', seasVal],
+    ['Advisories', d.advisories.length ? d.advisories.map(a => a.event).join(', ') : 'None'],
+    ['Chance of rain (7a–5p)', d.hasHourly ? d.popDay + '%' : '—'],
+    ['Water quality', ctxState.brownWater ? 'Brown water advisory' : (ctxState.dohOk ? 'No advisory for the bay' : 'Couldn’t check')],
+  ].map(([a, b]) => `<div class="row"><span>${esc(a)}</span><b>${esc(b)}</b></div>`).join('');
+  const marine = d.cwf ? `<p class="sub" style="margin-top:8px">NWS marine forecast: “${esc(d.cwf.body)}”</p>` : '';
+  const month = +fmtDay(d.date, { month: 'numeric' });
+  const tips = [
+    ...(month >= 12 || month <= 4 ? [['Whale season', 'Humpbacks are here. Federal law: stay 100 yards away, by boat, kayak or swimming.']] : []),
+    ...((d.windKt ?? 0) >= 15 ? [['Anchor on sand, never coral', 'Let out extra scope in the trades so you don’t drag onto a patch reef. Anchoring on live coral is illegal in the bay.']] : []),
+    ['Slow over the reefs', 'Honu and mantas feed near the surface. Idle through, and give turtles at least 10 ft.'],
+  ].map(([t, b]) => `<div class="tip"><b>${esc(t)}</b><span>${esc(b)}</span></div>`).join('');
+  return `
+  <div class="verdict" style="background:${color}">
+    <div><div class="t">${esc(label)}</div><div class="s">${esc(d.sub)}</div></div>
+    <div class="dial"><b>${d.r ?? '–'}</b><span>of 5</span></div>
+  </div>
+  <div class="grid2">
+    <div class="card ampm">${skyIcon(amTxt)}<div><div class="lab">Morning</div><div class="val">${esc(amTxt)}</div></div></div>
+    <div class="card ampm">${skyIcon(pmTxt)}<div><div class="lab">Afternoon</div><div class="val">${esc(pmTxt)}</div></div></div>
+  </div>
+  <div class="grid2">
+    <div class="card"><div class="lab">Wind</div><div class="val">${windVal}</div><div class="sub">${esc(windSub)}</div></div>
+    <div class="card"><div class="lab">Seas outside</div><div class="val">${seasVal}</div><div class="sub">${esc(seasSub)}</div></div>
+    <div class="card"><div class="lab">Sandbar</div><div class="val" style="color:var(--mint)">${!d.series.length ? '—' : d.knee.length ? 'Knee-high' : 'Off-depth'}</div><div class="sub">${esc(d.series.length ? kneeTxt(d) : 'Tide data unavailable')}${d.dries ? ' · dries ~' + fmtTime(d.dries.t) : ''}</div></div>
+    <div class="card"><div class="lab">Dive</div><div class="val">${esc(d.dive)}</div><div class="sub">${esc(d.vis)}${d.dive === '—' ? '' : ' (estimate)'}</div></div>
+  </div>
+  <div class="card tide"><div><div class="lab">Tide</div><div class="val">${esc(d.tideHead)}</div><div class="sub">${esc(d.tideSub || 'Tide data unavailable')}</div></div>${tideSVG(d)}</div>
+  ${section('cond', 'Full conditions', 'Wind, seas, advisories, rain, water', factors + marine)}
+  ${section('tips', 'Bay tips', 'Anchoring, wildlife, rules', tips + '<p class="sub" style="margin-top:8px">Injured turtle, seal or whale? NOAA hotline 1-888-256-9840</p>')}
+  <div class="section"></div>`;
+}
+function renderWeek(days) {
+  return '<div class="week">' + days.map(d => {
+    const [label, color] = d.r ? RATING[d.r] : NO_RATING;
+    return `<div class="wd"><div><div class="disp" style="font-weight:700;font-size:18px">${esc(fmtDay(d.date,{weekday:'short'}))}</div><div class="sub">${esc(fmtDay(d.date,{month:'short',day:'numeric'}))}</div></div>
+      <div style="display:flex;flex-direction:column;gap:4px"><div style="display:flex;align-items:center;gap:8px"><span class="dot" style="background:${color}">${d.r ?? '–'}</span><b style="font-size:14px">${esc(label)}</b></div>
+      <div class="sub">${d.windKt != null ? 'Wind to ' + d.windKt + ' kt' : 'Wind —'}${d.seasMax != null ? ' · seas ' + d.cwf.seasMin + '–' + d.seasMax + ' ft' : ''}</div></div>
+      <div class="sub" style="text-align:right;color:var(--mint)">Knee-high<br>${esc(kneeTxt(d))}</div></div>`;
+  }).join('') + '<p class="note">Days past the marine forecast use the land forecast at the harbor, so treat them as an early outlook.</p></div>';
+}
+
+let ctxState = {}, days = [], tab = '0';
+function render() {
+  document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === tab));
+  const d = tab === 'week' ? days[0] : days[+tab];
+  if (!d) return;
+  $('date').textContent = tab === 'week' ? 'The week ahead' : fmtDay(d.date, { weekday: 'short', month: 'short', day: 'numeric' });
+  $('sun').innerHTML = tab === 'week' ? '' : `Sunrise ${fmtTime(d.sun.rise)}<br>Behind Koʻolau ~${fmtTime(d.sun.koolau)}<br>Sunset ${fmtTime(d.sun.set)}`;
+  $('view').innerHTML = tab === 'week' ? renderWeek(days) : renderDay(d);
+}
+document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { tab = b.dataset.tab; render(); } });
+$('view').addEventListener('click', e => {
+  const b = e.target.closest('[data-sec]'); if (!b) return;
+  const s = b.parentElement, open = !s.classList.contains('open');
+  s.classList.toggle('open', open); b.setAttribute('aria-expanded', open);
+});
+
+// ---------- load everything ----------
+async function load() {
+  const now = new Date(), todayStr = ymd(now);
+  const begin = todayStr.replace(/-/g, '');
+  const NWS = 'https://api.weather.gov';
+  const COOPS = `https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?station=${TIDE_STATION}&datum=MLLW&units=english&time_zone=lst_ldt&format=json&application=kaneohebaytoday&begin_date=${begin}&range=192&product=predictions`;
+
+  const [hourly, alerts, cwfText, hiloRaw, sixRaw, doh] = await Promise.all([
+    safe('the hourly forecast', async () => {
+      const pt = await getJSON(`${NWS}/points/${LAT},${LON}`, 'points');
+      return (await getJSON(pt.properties.forecastHourly, 'hourly')).properties.periods;
+    }),
+    safe('marine advisories', async () => (await getJSON(`${NWS}/alerts/active?zone=${MARINE_ZONE}`, 'alerts')).features.map(f => f.properties)),
+    safe('the marine forecast', async () => {
+      const list = await getJSON(`${NWS}/products/types/CWF/locations/HFO`, 'cwf list');
+      const id = (list['@graph'] || [])[0]?.id; if (!id) throw new Error('no CWF');
+      return (await getJSON(`${NWS}/products/${id}`, 'cwf')).productText;
+    }),
+    safe('tide highs and lows', async () => (await getJSON(COOPS + '&interval=hilo', 'tides')).predictions),
+    safe('the tide curve', async () => (await getJSON(COOPS + '&interval=6', 'tide curve')).predictions),
+    safe('Health Department advisories', async () => getJSON('https://eha-cloud.doh.hawaii.gov/cwb/api/events?format=json&type=Brown+Water+Advisory&status=&islandId=&keywords=&startDate=&endDate=', 'doh')),
+  ]);
+
+  // Health Department: any open brown water advisory mentioning Kāneʻohe Bay
+  let brownWater = false;
+  if (doh) {
+    const list = Array.isArray(doh) ? doh : (doh.List || doh.list || doh.events || []);
+    brownWater = list.some(ev => { const s = JSON.stringify(ev); return /kaneohe|kāneʻohe|kāne‘ohe/i.test(s) && !/closed/i.test(String(ev.Status || ev.status || ev.EventStatus || s.match(/"[^"]*status[^"]*":"[^"]*"/i)?.[0] || '')); });
+  }
+  ctxState = {
+    todayStr, hourly, alerts, brownWater, dohOk: !!doh,
+    cwf: cwfText ? parseCWF(cwfText) : null,
+    hilo: (hiloRaw || []).map(p => ({ t: hst(p.t), v: +p.v, type: p.type })),
+    tide6: (sixRaw || []).map(p => ({ t: hst(p.t), v: +p.v })),
+  };
+  if (!ctxState.tide6.length && ctxState.hilo.length > 1) {         // rebuild a curve from highs/lows
+    const ev = ctxState.hilo;
+    for (let i = 0; i < ev.length - 1; i++)
+      for (let t = ev[i].t.getTime(); t < ev[i+1].t.getTime(); t += 6*6e4) {
+        const f = (t - ev[i].t) / (ev[i+1].t - ev[i].t);
+        ctxState.tide6.push({ t: new Date(t), v: ev[i].v + (ev[i+1].v - ev[i].v) * (1 - Math.cos(Math.PI * f)) / 2 });
+      }
+  }
+  days = Array.from({ length: 7 }, (_, i) => buildDay(addDays(new Date(todayStr + 'T12:00:00-10:00'), i), ctxState));
+  render();
+  const when = Object.values(sources).length ? fmtTime(new Date()) : '—';
+  $('warnings').innerHTML = warnings.map(w => `<div class="warn">${esc(w)}</div>`).join('') +
+    (ctxState.cwf?.headline ? `<div class="warn">${esc(ctxState.cwf.headline)}</div>` : '');
+  $('sources').innerHTML = `Updated ${esc(when)} HST from the <a href="https://www.weather.gov/hfo/">National Weather Service</a>, <a href="https://tidesandcurrents.noaa.gov/stationhome.html?id=${TIDE_STATION}">NOAA tides (Mokuoloe)</a> and the <a href="https://eha-cloud.doh.hawaii.gov/cwb/#!/landing">Hawaiʻi Department of Health</a>.`;
+}
+load();
+setInterval(() => { warnings.length = 0; load(); }, 30 * 60e3);   // refresh every 30 min while open
+}
+</script>
+</body>
+</html>
