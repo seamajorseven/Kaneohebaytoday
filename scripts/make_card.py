@@ -44,12 +44,7 @@ ICONS = {
 }
 
 
-LOGO = ('<svg width="76" height="76" viewBox="0 0 64 64" aria-hidden="true">'
-        '<rect width="64" height="64" rx="16" fill="#7fe3d0"/>'
-        '<circle cx="45" cy="17" r="7" fill="#f7d98b"/>'
-        '<path d="M4 40 L14 24 L19 30 L26 16 L33 28 L38 22 L48 36 L60 30 L60 44 L4 44 Z" fill="#04262d"/>'
-        '<path d="M6 52c5-4 9-4 14 0s9 4 14 0 9-4 14 0 7 3 10 1" fill="none" stroke="#04262d" stroke-width="4" stroke-linecap="round"/>'
-        '</svg>')
+LOGO = (ROOT / 'icons' / 'logo.svg').read_text().replace('<svg ', '<svg width="84" height="84" ', 1)
 
 
 def card_html(c):
