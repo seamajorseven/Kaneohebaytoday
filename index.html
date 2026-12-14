@@ -549,7 +549,7 @@ function renderWeek(days) {
 
 let ctxState = {}, days = [], tab = '0';
 // read by scripts/make_card.py, which draws the daily link-preview card
-window.kbt = { get days() { return days; }, fmtDay: (...a) => fmtDay(...a), seasTxt: c => seasTxt(c), kneeTxt: d => kneeTxt(d), fmtTime: t => fmtTime(t) };
+window.kbt = { get days() { return days; }, get water() { return ctxState.water; }, fmtDay: (...a) => fmtDay(...a), seasTxt: c => seasTxt(c), kneeTxt: d => kneeTxt(d), fmtTime: t => fmtTime(t) };
 function render() {
   document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === tab));
   const d = tab === 'week' ? days[0] : days[+tab];

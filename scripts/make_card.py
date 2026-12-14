@@ -36,6 +36,13 @@ PICK = r"""(i = 0) => {
     sky: am && pm && am !== pm ? [am + ', then ' + pm.toLowerCase()] : [am || pm || '—'],
     icon: /Showers|Storms/.test(am + pm) ? 'rain' : /Cloudy/.test(am + pm) && !/Sunny/.test(am + pm) ? 'cloud' : /Partly|Cloudy/.test(am + pm) ? 'partsun' : 'sun',
     tides: tides.length ? tides : ['—'],
+    seas: d.cwf ? window.kbt.seasTxt(d.cwf) : 'Not out yet',
+    dive: d.dive || '—', vis: d.vis || '',
+    air: d.air ? `${d.air[0]}–${d.air[1]}°F` : '',
+    water: (() => { const w = window.kbt.water; return w && Date.now() - w.t < 6 * 36e5 ? Math.round(w.v) + '°F' : ''; })(),
+    koolau: d.sun && d.sun.koolau ? fmtTime(d.sun.koolau) : '',
+    moon: d.moon ? `${d.moon.name} ${d.moon.illum}%` : '',
+    bite: d.moon ? d.moon.ev.filter(e => e.type === 'over' || e.type === 'under').sort((a, b) => a.t - b.t).map(e => fmtTime(new Date(e.t))) : [],
   };
 }"""
 
@@ -88,36 +95,52 @@ body{{margin:0;width:1200px;height:630px;background:#04262d;color:#eaf6f4;font-f
 
 def story_html(c):
     """Instagram story size, 1080x1920. Top and bottom ~250 px stay clear of Instagram's own buttons."""
-    esc = lambda s: (str(s).replace("&", "&amp;").replace("<", "&lt;"))
+    esc = _esc_story
     color = COLORS[c["r"]]
-    note = f'<div class="adv">{esc(c["note"])}</div>' if c["note"] else ""
-    lines = lambda xs: "".join(f"<div>{esc(x)}</div>" for x in xs)
-    icon = f'<svg width="76" height="76" viewBox="0 0 48 48" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">{ICONS[c["icon"]]}</svg>'
-    logo = LOGO.replace('width="84" height="84"', 'width="132" height="132"', 1)
-    wind = f'{esc(c["wind"])}' + (f'<span class="g"> · {esc(c["gust"])}</span>' if c["gust"] else "")
+    note = f'<div class="adv">{esc(c["note"])}</div>' if c["note"] and not c["note"].startswith("Sandbar") else ""   # the sandbar has its own tile
+    logo = LOGO.replace('width="84" height="84"', 'width="112" height="112"', 1)
+    icon = f'<svg width="56" height="56" viewBox="0 0 48 48" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">{ICONS[c["icon"]]}</svg>'
+    tile = lambda lab, val, sub="", extra="": f'<div class="t"><div class="lab">{lab}{extra}</div><div class="val">{esc(val)}</div>{f"<div class=s>{esc(sub)}</div>" if sub else ""}</div>'
+    chips = [x for x in [f'Water {c["water"]}' if c.get("water") else "", f'Air {c["air"]}' if c.get("air") else "",
+                         f'Sun behind Koʻolau ~{c["koolau"]}' if c.get("koolau") else "", c.get("moon", "")] if x]
+    bite = f'Bite times ~{" · ~".join(c["bite"])}' if c.get("bite") else ""
     return f"""<!DOCTYPE html><html><head><meta charset="utf-8">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet">
 <style>
 body{{margin:0;width:1080px;height:1920px;background:#04262d;color:#eaf6f4;font-family:Inter,sans-serif;overflow:hidden}}
-.wrap{{position:absolute;left:72px;right:72px;top:250px;bottom:260px;display:flex;flex-direction:column;gap:34px}}
-.top{{display:flex;align-items:center;gap:30px}} .brand{{font-size:64px;font-weight:800;line-height:1.02;letter-spacing:-.5px}} .date{{font-size:40px;font-weight:600;color:#7fe3d0;margin-top:8px}}
-.hero{{background:{color};color:#04262d;border-radius:44px;padding:44px 48px;display:flex;align-items:center;gap:30px}}
-.hero h1{{font-size:92px;line-height:1.02;margin:0;font-weight:800;letter-spacing:-1.5px}}
-.adv{{font-size:36px;font-weight:600;margin-top:14px}}
-.ring{{width:190px;height:190px;border-radius:50%;border:8px solid #04262d;display:flex;flex-direction:column;align-items:center;justify-content:center;flex:none}}
-.ring b{{font-size:100px;line-height:1}} .ring span{{font-size:32px;font-weight:700}}
-.t{{background:#0a3640;border-radius:36px;padding:30px 40px;display:flex;align-items:center;justify-content:space-between;gap:20px}}
-.lab{{font-size:36px;color:#7fe3d0;font-weight:700}} .val{{font-size:50px;font-weight:700;line-height:1.15}} .g{{font-weight:600;color:#a9c9c4}}
-.foot{{margin-top:auto;text-align:center}} .foot b{{display:block;font-size:56px;font-weight:800;color:#7fe3d0}} .foot span{{font-size:32px;color:#a9c9c4}}
+.wrap{{position:absolute;left:60px;right:60px;top:240px;bottom:250px;display:flex;flex-direction:column;gap:22px}}
+.top{{display:flex;align-items:center;gap:24px}} .brand{{font-size:54px;font-weight:800;line-height:1.02;letter-spacing:-.5px}} .date{{font-size:34px;font-weight:600;color:#7fe3d0;margin-top:6px}}
+.hero{{background:{color};color:#04262d;border-radius:40px;padding:32px 40px;display:flex;align-items:center;gap:28px}}
+.hero h1{{font-size:76px;line-height:1.02;margin:0;font-weight:800;letter-spacing:-1px}}
+.adv{{font-size:32px;font-weight:600;margin-top:10px}}
+.ring{{width:160px;height:160px;border-radius:50%;border:7px solid #04262d;display:flex;flex-direction:column;align-items:center;justify-content:center;flex:none}}
+.ring b{{font-size:84px;line-height:1}} .ring span{{font-size:28px;font-weight:700}}
+.grid{{display:grid;grid-template-columns:1fr 1fr;gap:16px}}
+.t{{background:#0a3640;border-radius:30px;padding:22px 28px;min-height:138px;box-sizing:border-box}}
+.lab{{font-size:28px;color:#7fe3d0;font-weight:700;display:flex;justify-content:space-between;align-items:center}} .val{{font-size:40px;font-weight:700;line-height:1.12;margin-top:6px}} .s{{font-size:26px;color:#a9c9c4;margin-top:4px}}
+.chips{{display:flex;flex-wrap:wrap;gap:12px}} .chips span{{background:#0a3640;border-radius:999px;padding:12px 22px;font-size:28px;font-weight:600}}
+.bite{{font-size:30px;font-weight:600;color:#a9c9c4}}
+.cta{{margin-top:auto;background:#7fe3d0;color:#04262d;border-radius:34px;padding:26px 34px;display:flex;align-items:center;justify-content:space-between;gap:20px}}
+.cta b{{display:block;font-size:42px;font-weight:800}} .cta span{{font-size:28px;font-weight:600}}
+.handle{{text-align:center;font-size:34px;font-weight:700;color:#7fe3d0}}
 </style></head><body><div class="wrap">
-<div class="top">{logo}<div><div class="brand">Kāneʻohe Bay<br>Today</div><div class="date">{esc(c["date"])}</div></div></div>
+<div class="top">{logo}<div><div class="brand">Kāneʻohe Bay Today</div><div class="date">{esc(c["date"])}</div></div></div>
 <div class="hero"><div style="flex:1"><h1>{esc(c["head"])}</h1>{note}</div><div class="ring"><b>{c["r"]}</b><span>of 5</span></div></div>
-<div class="t"><div><div class="lab">Wind</div><div class="val">{wind}</div></div></div>
-<div class="t"><div><div class="lab">Weather</div><div class="val">{lines(c["sky"])}</div></div>{icon}</div>
-<div class="t"><div><div class="lab">Tide</div><div class="val">{" · ".join(esc(x) for x in c["tides"])}</div></div></div>
-<div class="foot"><b>@kaneohebaytoday</b><span>Follow for the daily bay call</span></div>
+<div class="grid">
+{tile("Wind in the bay", c["wind"], c["gust"])}{tile("Outside the reef", c["seas"])}
+{tile("Weather", c["sky"][0], extra=icon)}{tile("Tide", c["tides"][0], " · ".join(c["tides"][1:]))}
+{tile("Sandbar knee-high", c.get("knee") or "Not today")}{tile("Dive", c["dive"], c.get("vis", ""))}
+</div>
+<div class="chips">{"".join(f"<span>{esc(x)}</span>" for x in chips)}</div>
+{f'<div class="bite">🎣 {esc(bite)}</div>' if bite else ""}
+<div class="cta"><div><b>Full forecast: link in bio</b><span>7-day outlook · tide chart · dive · bite times</span></div>
+<svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#04262d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></div>
+<div class="handle">@kaneohebaytoday</div>
 </div></body></html>"""
 
+
+def _esc_story(s):
+    return str(s).replace("&", "&amp;").replace("<", "&lt;")
 
 def _esc(s):
     return str(s).replace("&", "&amp;").replace("<", "&lt;")
@@ -160,7 +183,7 @@ def week_html(week):
 
 def feed_html(c):
     """Portrait feed post for a standout day: the story card, cropped to 4:5."""
-    return story_html(c).replace("height:1920px", "height:1350px").replace("top:250px;bottom:260px", "top:56px;bottom:56px").replace("gap:34px", "gap:22px")
+    return story_html(c).replace("height:1920px", "height:1350px").replace("top:240px;bottom:250px", "top:50px;bottom:50px").replace("gap:22px", "gap:16px").replace("</style>", ".handle,.bite{display:none}</style>")
 
 
 def build_feed(page, root):
