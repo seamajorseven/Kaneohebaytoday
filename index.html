@@ -240,7 +240,9 @@ function buildDay(date, ctx) {
   const advisories = (ctx.alerts || []).filter(a => new Date(a.onset || a.effective) < dayEndT && new Date(a.ends || a.expires) > dayStartT);
   const sca = advisories.filter(a => /small craft|gale|storm warning|hurricane|tropical/i.test(a.event));
   const brown = ctx.brownWater;
-  const gustKt = (ctx.gusts || []).filter(g => g.t >= dayStartT && g.t < dayEndT).reduce((m, g) => Math.max(m, g.kt), 0) || null;
+  const gustFrom = new Date(dayStr + 'T06:00:00-10:00'), gustTo = new Date(dayStr + 'T18:00:00-10:00');
+  const gridGust = (ctx.gusts || []).filter(g => g.t >= gustFrom && g.t < gustTo).reduce((m, g) => Math.max(m, g.kt), 0);
+  const gustKt = Math.max(gridGust, ctx.textGusts?.[dayStr] || 0) || null;
   const lateWind = Math.max(0, ...hours.filter(h => hourOf(new Date(h.startTime)) >= 15).map(h => mphMax(h.windSpeed) * 0.869)) - landWindKt;
 
   // rating
@@ -355,7 +357,7 @@ function renderDay(d) {
   const factors = [
     ['Wind (marine)', d.cwf ? d.cwf.windTxt || windVal : '—'],
     ['Wind at the harbor', d.hasHourly ? `up to ${d.landWindKt} kt` : '—'],
-    ['Gusts (7a–5p)', d.gustKt ? `up to ${d.gustKt} kt` : '—'],
+    ['Gusts (6a–6p)', d.gustKt ? `up to ${d.gustKt} kt` : '—'],
     ['Seas outside the reef', seasVal],
     ['Advisories', d.advisories.length ? d.advisories.map(a => a.event).join(', ') : 'None'],
     ['Chance of rain (7a–5p)', d.hasHourly ? d.popDay + '%' : '—'],
@@ -428,11 +430,18 @@ async function load() {
   const [hourly, alerts, cwfText, hiloRaw, sixRaw, doh] = await Promise.all([
     safe('the hourly forecast', async () => {
       const pt = await getJSON(`${NWS}/points/${LAT},${LON}`, 'points');
-      const [hr, grid] = await Promise.all([
+      const [hr, grid, txt] = await Promise.all([
         getJSON(pt.properties.forecastHourly, 'hourly'),
         getJSON(pt.properties.forecastGridData, 'grid').catch(() => null),
+        getJSON(pt.properties.forecast, 'forecast').catch(() => null),
       ]);
-      return { periods: hr.properties.periods, gusts: grid ? expandGrid(grid.properties.windGust) : [] };
+      // gusts written in the text forecast, e.g. "gusts as high as 30 mph", for each daytime period
+      const textGusts = {};
+      (txt?.properties?.periods || []).filter(p => p.isDaytime).forEach(p => {
+        const m = (p.detailedForecast || '').match(/gusts? (?:as high as|up to|to) (\d+) mph/i);
+        if (m) textGusts[ymd(new Date(p.startTime))] = Math.round(+m[1] * 0.869);
+      });
+      return { periods: hr.properties.periods, gusts: grid ? expandGrid(grid.properties.windGust) : [], textGusts };
     }),
     safe('marine advisories', async () => (await getJSON(`${NWS}/alerts/active?zone=${MARINE_ZONE}`, 'alerts')).features.map(f => f.properties)),
     safe('the marine forecast', async () => {
@@ -452,7 +461,7 @@ async function load() {
     brownWater = list.some(ev => { const s = JSON.stringify(ev); return /kaneohe|kāneʻohe|kāne‘ohe/i.test(s) && !/closed/i.test(String(ev.Status || ev.status || ev.EventStatus || s.match(/"[^"]*status[^"]*":"[^"]*"/i)?.[0] || '')); });
   }
   ctxState = {
-    todayStr, hourly: hourly?.periods || null, gusts: hourly?.gusts || [], alerts, brownWater, dohOk: !!doh,
+    todayStr, hourly: hourly?.periods || null, gusts: hourly?.gusts || [], textGusts: hourly?.textGusts || {}, alerts, brownWater, dohOk: !!doh,
     cwf: cwfText ? parseCWF(cwfText) : null,
     hilo: (hiloRaw || []).map(p => ({ t: hst(p.t), v: +p.v, type: p.type })),
     tide6: (sixRaw || []).map(p => ({ t: hst(p.t), v: +p.v })),
