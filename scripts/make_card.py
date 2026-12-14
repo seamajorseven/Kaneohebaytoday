@@ -8,6 +8,8 @@ Usage: python scripts/make_card.py [out.png]
 """
 import functools, http.server, json, sys, threading, time
 from activity_icons import ICONS as ACTS
+
+SHOW_ACTIVITIES = False   # the "Good for today" icons: on hold until Noah's sold on them
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -145,8 +147,9 @@ body{{margin:0;width:1080px;height:1920px;background:#04262d;color:#eaf6f4;font-
 <div class="grid">
 {tile("Wind in the bay", c["wind"], c["gust"])}{tile("Outside the reef", c["seas"])}
 {tile("Weather", c["sky"][0], extra=icon)}{tile("Tide", c["tides"][0], " · ".join(c["tides"][1:]))}
+{"" if SHOW_ACTIVITIES else tile("Sandbar knee-high", c.get("knee") or "Not today") + tile("Dive", c["dive"], c.get("vis", ""))}
 </div>
-{acts_html(c)}
+{acts_html(c) if SHOW_ACTIVITIES else ""}
 <div class="chips">{"".join(f"<span>{esc(x)}</span>" for x in chips)}</div>
 {f'<div class="bite">🎣 {esc(bite)}</div>' if bite else ""}
 <div class="cta"><div><b>Full forecast: link in bio</b><span>7-day outlook · tide chart · dive · bite times</span></div>
