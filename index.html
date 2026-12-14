@@ -22,6 +22,8 @@ a{color:var(--mint)}
 .top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:4px 4px 14px}
 .brand{font-size:14px;font-weight:600;color:var(--mint)}
 h1{margin:2px 0 0;font-size:28px;line-height:1.05}
+.temps{font-size:13px;color:var(--soft);margin-top:4px}
+.temps b{color:var(--ink);font-weight:600}
 .sun{font-size:12px;color:var(--dim);text-align:right;line-height:1.5;flex:none}
 .tabs{display:flex;gap:8px;margin:0 4px 14px}
 .tabs button{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:transparent;font-weight:600;cursor:pointer}
@@ -73,7 +75,7 @@ h1{margin:2px 0 0;font-size:28px;line-height:1.05}
 <body>
 <main>
   <div class="top">
-    <div><div class="brand">Kāneʻohe Bay Today</div><h1 id="date">Loading…</h1></div>
+    <div><div class="brand">Kāneʻohe Bay Today</div><h1 id="date">Loading…</h1><div class="temps" id="temps"></div></div>
     <div class="sun" id="sun"></div>
   </div>
   <div class="tabs" role="group" aria-label="Day">
@@ -121,7 +123,7 @@ async function getJSON(url, label) {
 }
 async function safe(label, fn) {
   try { const v = await fn(); sources[label] = new Date(); return v; }
-  catch (e) { if (label !== 'DOH') warnings.push(`Couldn't load ${label} right now.`); console.warn(label, e); return null; }
+  catch (e) { if (label !== 'DOH' && label !== 'water') warnings.push(`Couldn't load ${label} right now.`); console.warn(label, e); return null; }
 }
 
 // ---------- sun position (NOAA-style approximation) ----------
@@ -303,7 +305,9 @@ function buildDay(date, ctx) {
   if (windKt == null) { dive = '—'; vis = 'Needs the forecast'; }
   if (brown) { dive = 'Stay out'; vis = 'Brown water advisory'; }
 
-  return { date, dayStr, sun, r, sub, head, gustKt, windKt, windDir, landWindKt, cwf, seasMax, popDay, advisories, sca,
+  const temps = hours.filter(h => { const x = hourOf(new Date(h.startTime)); return x >= 6 && x < 18; }).map(h => h.temperature);
+  const air = temps.length ? [Math.min(...temps), Math.max(...temps)] : null;
+  return { date, dayStr, sun, r, sub, head, gustKt, air, windKt, windDir, landWindKt, cwf, seasMax, popDay, advisories, sca,
     am: { txt: mode(am), pop: pop(am) }, pm: { txt: mode(pm), pop: pop(pm) },
     knee, dries, tideHead, tideSub, series, hilo, dive, vis, hasHourly: hours.length > 0 };
 }
@@ -408,6 +412,11 @@ function render() {
   const d = tab === 'week' ? days[0] : days[+tab];
   if (!d) return;
   $('date').textContent = tab === 'week' ? 'The week ahead' : fmtDay(d.date, { weekday: 'short', month: 'short', day: 'numeric' });
+  const w = ctxState.water, wOk = w && (Date.now() - w.t) < 6 * 36e5;
+  const parts = [];
+  if (tab !== 'week' && d.air) parts.push(`Air <b>${d.air[0]}–${d.air[1]}°F</b>`);
+  if (wOk) parts.push(`Water <b>${Math.round(w.v)}°F</b>`);
+  $('temps').innerHTML = parts.join(' · ');
   $('sun').innerHTML = tab === 'week' ? '' : `Sunrise ${fmtTime(d.sun.rise)}<br>Behind Koʻolau ~${fmtTime(d.sun.koolau)}<br>Sunset ${fmtTime(d.sun.set)}`;
   $('view').innerHTML = tab === 'week' ? renderWeek(days) : renderDay(d);
 }
@@ -427,7 +436,8 @@ async function load() {
   const NWS = 'https://api.weather.gov';
   const COOPS = `https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?station=${TIDE_STATION}&datum=MLLW&units=english&time_zone=lst_ldt&format=json&application=kaneohebaytoday&begin_date=${begin}&range=192&product=predictions`;
 
-  const [hourly, alerts, cwfText, hiloRaw, sixRaw, doh] = await Promise.all([
+  const WATER = `https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?station=${TIDE_STATION}&product=water_temperature&date=latest&units=english&time_zone=lst_ldt&format=json&application=kaneohebaytoday`;
+  const [hourly, alerts, cwfText, hiloRaw, sixRaw, water, doh] = await Promise.all([
     safe('the hourly forecast', async () => {
       const pt = await getJSON(`${NWS}/points/${LAT},${LON}`, 'points');
       const [hr, grid, txt] = await Promise.all([
@@ -451,6 +461,7 @@ async function load() {
     }),
     safe('tide highs and lows', async () => (await getJSON(COOPS + '&interval=hilo', 'tides')).predictions),
     safe('the tide curve', async () => (await getJSON(COOPS + '&interval=6', 'tide curve')).predictions),
+    safe('water', async () => { const w = await getJSON(WATER, 'water'); const p = w.data?.[w.data.length - 1]; if (!p) throw new Error('no water temp'); return { v: +p.v, t: hst(p.t) }; }),
     safe('DOH', async () => getJSON('https://eha-cloud.doh.hawaii.gov/cwb/api/events?format=json&type=Brown+Water+Advisory&status=&islandId=&keywords=&startDate=&endDate=', 'doh')),
   ]);
 
@@ -461,7 +472,7 @@ async function load() {
     brownWater = list.some(ev => { const s = JSON.stringify(ev); return /kaneohe|kāneʻohe|kāne‘ohe/i.test(s) && !/closed/i.test(String(ev.Status || ev.status || ev.EventStatus || s.match(/"[^"]*status[^"]*":"[^"]*"/i)?.[0] || '')); });
   }
   ctxState = {
-    todayStr, hourly: hourly?.periods || null, gusts: hourly?.gusts || [], textGusts: hourly?.textGusts || {}, alerts, brownWater, dohOk: !!doh,
+    todayStr, water, hourly: hourly?.periods || null, gusts: hourly?.gusts || [], textGusts: hourly?.textGusts || {}, alerts, brownWater, dohOk: !!doh,
     cwf: cwfText ? parseCWF(cwfText) : null,
     hilo: (hiloRaw || []).map(p => ({ t: hst(p.t), v: +p.v, type: p.type })),
     tide6: (sixRaw || []).map(p => ({ t: hst(p.t), v: +p.v })),
