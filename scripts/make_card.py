@@ -44,6 +44,14 @@ ICONS = {
 }
 
 
+LOGO = ('<svg width="76" height="76" viewBox="0 0 64 64" aria-hidden="true">'
+        '<rect width="64" height="64" rx="16" fill="#7fe3d0"/>'
+        '<circle cx="45" cy="17" r="7" fill="#f7d98b"/>'
+        '<path d="M4 40 L14 24 L19 30 L26 16 L33 28 L38 22 L48 36 L60 30 L60 44 L4 44 Z" fill="#04262d"/>'
+        '<path d="M6 52c5-4 9-4 14 0s9 4 14 0 9-4 14 0 7 3 10 1" fill="none" stroke="#04262d" stroke-width="4" stroke-linecap="round"/>'
+        '</svg>')
+
+
 def card_html(c):
     esc = lambda s: (str(s).replace("&", "&amp;").replace("<", "&lt;"))
     color = COLORS[c["r"]]
@@ -55,13 +63,13 @@ def card_html(c):
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet">
 <style>
 body{{margin:0;width:1200px;height:630px;background:#04262d;color:#eaf6f4;font-family:Inter,sans-serif;overflow:hidden}}
-.wrap{{padding:52px 60px;height:630px;box-sizing:border-box;display:flex;flex-direction:column;gap:24px}}
-.kick{{font-size:30px;font-weight:600;color:#7fe3d0}}
-.hero{{display:flex;align-items:center;gap:36px;background:{color};color:#04262d;border-radius:32px;padding:28px 40px}}
-.hero h1{{font-size:64px;line-height:1.02;margin:0;font-weight:800;letter-spacing:-1px}}
+.wrap{{padding:44px 60px 48px;height:630px;box-sizing:border-box;display:flex;flex-direction:column;gap:22px}}
+.top{{display:flex;align-items:center;gap:22px}} .brand{{font-size:50px;font-weight:800;letter-spacing:-.5px;flex:1}} .date{{font-size:30px;font-weight:600;color:#7fe3d0}}
+.hero{{display:flex;align-items:center;gap:36px;background:{color};color:#04262d;border-radius:32px;padding:22px 36px}}
+.hero h1{{font-size:56px;line-height:1.02;margin:0;font-weight:800;letter-spacing:-1px}}
 .adv{{font-size:28px;font-weight:600;margin-top:8px}}
-.ring{{width:132px;height:132px;border-radius:50%;border:6px solid #04262d;display:flex;flex-direction:column;align-items:center;justify-content:center;flex:none}}
-.ring b{{font-size:68px;line-height:1}} .ring span{{font-size:22px;font-weight:700}}
+.ring{{width:116px;height:116px;border-radius:50%;border:6px solid #04262d;display:flex;flex-direction:column;align-items:center;justify-content:center;flex:none}}
+.ring b{{font-size:60px;line-height:1}} .ring span{{font-size:22px;font-weight:700}}
 .row{{display:flex;gap:18px;flex:1;align-items:stretch}}
 .t{{flex:1;background:#0a3640;border-radius:24px;padding:20px 24px;display:flex;flex-direction:column}}
 .lab{{font-size:26px;color:#7fe3d0;font-weight:700}}
@@ -69,7 +77,7 @@ body{{margin:0;width:1200px;height:630px;background:#04262d;color:#eaf6f4;font-f
 .val.sk{{font-size:30px}}
 .go{{flex:none;width:200px;background:#7fe3d0;color:#04262d;border-radius:24px;display:flex;align-items:center;justify-content:center;gap:10px;font-size:30px;font-weight:800;text-align:center;line-height:1.15}}
 </style></head><body><div class="wrap">
-<div class="kick">Kāneʻohe Bay Today · {esc(c["date"])}</div>
+<div class="top">{LOGO}<div class="brand">Kāneʻohe Bay Today</div><div class="date">{esc(c["date"])}</div></div>
 <div class="hero"><div style="flex:1"><h1>{esc(c["head"])}</h1>{note}</div><div class="ring"><b>{c["r"]}</b><span>of 5</span></div></div>
 <div class="row">
 <div class="t"><div class="lab">Wind</div><div class="val">{wind}</div></div>
