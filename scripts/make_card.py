@@ -13,9 +13,9 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 COLORS = {5: "#a6e88f", 4: "#7fe3d0", 3: "#9ed3f2", 2: "#f2d28b", 1: "#f4a08a"}
 
-PICK = r"""() => {
+PICK = r"""(i = 0) => {
   const { days, fmtDay, kneeTxt, fmtTime } = window.kbt;
-  const d = days[0];
+  const d = days[i || 0];
   if (!d || !d.r) return null;
   const short = t => { t = (t || '').toLowerCase();
     return !t ? '' : /thunder|storm/.test(t) ? 'Storms' : /rain|shower/.test(t) ? 'Showers' : /mostly cloudy|cloudy|overcast/.test(t) ? 'Cloudy'
@@ -25,7 +25,10 @@ PICK = r"""() => {
     .map(p => (p.type === 'H' ? 'High ' : 'Low ') + fmtTime(p.t));
   return {
     date: fmtDay(d.date, { weekday: 'short', month: 'short', day: 'numeric' }),
+    dow: fmtDay(d.date, { weekday: 'short' }),
     iso: d.dayStr,
+    knee: d.series && d.series.length && d.knee.length ? kneeTxt(d) : '',
+    early: !d.cwf,
     r: d.r, head: d.head,
     note: d.sca && d.sca.length ? d.sub : (d.series && d.series.length && d.knee.length ? 'Sandbar knee-high ' + kneeTxt(d) : ''),
     wind: d.windKt != null ? `${d.windDir ? d.windDir + ' ' : ''}${d.windKt} kt` : '—',
@@ -116,6 +119,63 @@ body{{margin:0;width:1080px;height:1920px;background:#04262d;color:#eaf6f4;font-
 </div></body></html>"""
 
 
+def _esc(s):
+    return str(s).replace("&", "&amp;").replace("<", "&lt;")
+
+
+def _icon(name, size):
+    return f'<svg width="{size}" height="{size}" viewBox="0 0 48 48" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">{ICONS[name]}</svg>'
+
+
+_FEED_CSS = """body{margin:0;width:1080px;height:1350px;background:#04262d;color:#eaf6f4;font-family:Inter,sans-serif;overflow:hidden}
+.wrap{position:absolute;inset:64px 64px 60px;display:flex;flex-direction:column;gap:26px}
+.top{display:flex;align-items:center;gap:26px}.brand{font-size:58px;font-weight:800;line-height:1.02;letter-spacing:-.5px}.kick{font-size:34px;font-weight:600;color:#7fe3d0;margin-top:6px}
+.foot{margin-top:auto;display:flex;justify-content:space-between;align-items:center;font-size:30px;color:#a9c9c4}.foot b{color:#7fe3d0;font-size:34px}"""
+_FONT = '<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet">'
+
+
+def week_html(week):
+    """Portrait feed post (1080x1350): the next 7 days, one row each."""
+    logo = LOGO.replace('width="84" height="84"', 'width="112" height="112"', 1)
+    rows = ""
+    for d in week:
+        color = COLORS.get(d["r"], "#c9d6d4")
+        wind = d["wind"] + (f' · {d["gust"]}' if d["gust"] else "")
+        rows += f"""<div class="row"><div class="day"><b>{_esc(d["dow"])}</b><span>{_esc(d["date"].split(", ", 1)[-1])}</span></div>
+<div class="disc" style="background:{color}">{d["r"] or "–"}</div>
+<div class="mid"><b>{_esc(d["head"])}</b><span>{_esc(wind)}{" · early look" if d["early"] else ""}</span></div>{_icon(d["icon"], 58)}</div>"""
+    first, last = week[0]["date"].split(", ", 1)[-1], week[-1]["date"].split(", ", 1)[-1]
+    return f"""<!DOCTYPE html><html><head><meta charset="utf-8">{_FONT}<style>{_FEED_CSS}
+.rows{{display:flex;flex-direction:column;gap:14px}}
+.row{{background:#0a3640;border-radius:28px;padding:18px 26px;display:flex;align-items:center;gap:24px;height:122px;box-sizing:border-box}}
+.day{{width:118px}} .day b{{display:block;font-size:38px}} .day span{{font-size:24px;color:#a9c9c4}}
+.disc{{width:72px;height:72px;border-radius:50%;color:#04262d;font-size:40px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none}}
+.mid{{flex:1;min-width:0}} .mid b{{display:block;font-size:34px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}} .mid span{{font-size:26px;color:#a9c9c4}}
+</style></head><body><div class="wrap">
+<div class="top">{logo}<div><div class="brand">The week ahead</div><div class="kick">Kāneʻohe Bay · {_esc(first)} – {_esc(last)}</div></div></div>
+<div class="rows">{rows}</div>
+<div class="foot"><span>1 = sit it out · 5 = glassy, go</span><b>@kaneohebaytoday</b></div>
+</div></body></html>"""
+
+
+def feed_html(c):
+    """Portrait feed post for a standout day: the story card, cropped to 4:5."""
+    return story_html(c).replace("height:1920px", "height:1350px").replace("top:250px;bottom:260px", "top:56px;bottom:56px").replace("gap:34px", "gap:22px")
+
+
+def build_feed(page, root):
+    """Draws week.png and feed.png and returns the week, for post_feed.py."""
+    week = [w for w in (page.evaluate(PICK, i) for i in range(7)) if w]
+    if len(week) < 5:
+        return None
+    page.set_viewport_size({"width": 1080, "height": 1350})
+    page.set_content(week_html(week)); page.wait_for_timeout(1500)
+    page.screenshot(path=str(root / "week.png"))
+    page.set_content(feed_html(week[0])); page.wait_for_timeout(1500)
+    page.screenshot(path=str(root / "feed.png"))
+    return week
+
+
 def build(page, out):
     """page has index.html loaded (or loading). Returns the card data, or None if no rating."""
     for _ in range(180):  # up to 90 s for the forecast feeds
@@ -136,7 +196,9 @@ def build(page, out):
     page.wait_for_timeout(1500)
     page.screenshot(path=str(Path(out).with_name("story.png")))
     # tells the site which day story.png is for, so it never offers a stale one
-    Path(out).with_name("card.json").write_text(json.dumps({"date": c["iso"], "r": c["r"], "head": c["head"]}, ensure_ascii=False))
+    week = build_feed(page, Path(out).parent)
+    Path(out).with_name("card.json").write_text(json.dumps({"date": c["iso"], "r": c["r"], "head": c["head"], "dow": c["dow"],
+        "week": [{k: w[k] for k in ("iso", "dow", "r", "head", "knee", "early")} for w in (week or [])]}, ensure_ascii=False))
     return c
 
 

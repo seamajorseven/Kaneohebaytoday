@@ -7,6 +7,10 @@ on:
     workflows: ["Daily preview card"]
     types: [completed]
   workflow_dispatch:
+    inputs:
+      feed:
+        description: "Feed post: auto (weekly / standout days) or intro (one-time launch post)"
+        default: auto
 
 permissions:
   contents: write
@@ -31,12 +35,17 @@ jobs:
           GH_SECRETS_TOKEN: ${{ secrets.GH_SECRETS_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: python scripts/post_story.py
+      - name: Feed post (Sundays, standout days, or the launch post)
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+        run: python scripts/post_feed.py "${{ github.event.inputs.feed || 'auto' }}"
       - name: Remember today's post
         run: |
-          if [ -z "$(git status --porcelain -- posted.json)" ]; then exit 0; fi
+          if [ -z "$(git status --porcelain -- posted.json feed_posted.json)" ]; then exit 0; fi
           git config user.name "kbt-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add posted.json
-          git commit -m "Posted story $(TZ=Pacific/Honolulu date +%Y-%m-%d)"
+          git add posted.json feed_posted.json
+          git commit -m "Posted $(TZ=Pacific/Honolulu date +%Y-%m-%d)"
           git pull --rebase -q
           git push
