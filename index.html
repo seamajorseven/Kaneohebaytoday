@@ -70,8 +70,6 @@ h1{margin:2px 0 0;font-size:28px;line-height:1.05}
 #a2hs-x{border:0;background:transparent;font-size:18px;color:#04262d;min-width:44px;min-height:44px;cursor:pointer}
 .a2hs-go{border:0;background:#04262d;color:#eaf6f4;font-weight:700;border-radius:999px;padding:8px 16px;margin-top:4px;cursor:pointer}
 
-.best{display:flex;gap:12px;align-items:center}
-.best .val{font-size:20px}
 
 .tide{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px}
 .tide svg{flex:none}
@@ -317,12 +315,6 @@ function moonPhase(t) {
     : el < 90 ? 'Waxing crescent' : el < 180 ? 'Waxing gibbous' : el < 270 ? 'Waning gibbous' : 'Waning crescent';
   return { el, illum, name };
 }
-function moonSVG(el) {
-  const r = 11, c = 13, k = Math.cos(el * RADM), rx = Math.abs(k) * r, wax = el < 180;
-  const lit = `M${c} ${c - r} A${r} ${r} 0 0 ${wax ? 1 : 0} ${c} ${c + r} A${rx} ${r} 0 0 ${(wax ? k > 0 : k < 0) ? 0 : 1} ${c} ${c - r}Z`;
-  return `<svg width="30" height="30" viewBox="0 0 26 26" aria-hidden="true"><circle cx="${c}" cy="${c}" r="${r}" fill="#1d5560"/><path d="${lit}" fill="#eaf6f4"/></svg>`;
-}
-const hrTxt = h => { const x = ((h + 11) % 12) + 1; return x + (h % 24 < 12 ? 'a' : 'p'); };
 
 // ---------- build one day ----------
 function buildDay(date, ctx) {
@@ -341,15 +333,6 @@ function buildDay(date, ctx) {
   const windDir = daytime[0]?.windDirection || '';
   const seasMax = cwf?.seasMax ?? null;
   const popDay = pop(daytime);
-  // calmest 3-hour block between 6a and 6p (rain-heavy hours count as rougher)
-  const dayHrs = hours.filter(h => { const x = hourOf(new Date(h.startTime)); return x >= 6 && x < 18; })
-    .map(h => ({ h: Math.floor(hourOf(new Date(h.startTime))), kt: mphMax(h.windSpeed) * 0.869, pop: h.probabilityOfPrecipitation?.value || 0 }));
-  let best = null;
-  for (let i = 0; i + 3 <= dayHrs.length; i++) {
-    const w = dayHrs.slice(i, i + 3); if (w[2].h - w[0].h !== 2) continue;
-    const kt = Math.max(...w.map(x => x.kt)), score = kt + (Math.max(...w.map(x => x.pop)) >= 60 ? 3 : 0);
-    if (!best || score < best.score - 0.4) best = { s: w[0].h, e: w[0].h + 3, kt: Math.round(kt), score };
-  }
   const moonT0 = midnight.getTime(), moon = { ...moonPhase(moonT0 + 12 * 36e5), ev: moonEvents(moonT0, moonT0 + 864e5) };
   const dayStartT = new Date(dayStr + 'T07:00:00-10:00'), dayEndT = new Date(dayStr + 'T17:00:00-10:00');
   const advisories = (ctx.alerts || []).filter(a => new Date(a.onset || a.effective) < dayEndT && new Date(a.ends || a.expires) > dayStartT);
@@ -439,7 +422,7 @@ function buildDay(date, ctx) {
   const gustShow = gustKt != null && windKt != null && gustKt > windKt + 2 ? gustKt : null;
   return { date, dayStr, sun, r, sub, head, gustKt, gustShow, diveWhy, rainIn: daysOut <= 1 ? rain : null, air, windKt, marineKt, roughOutside, windDir, landWindKt, cwf, seasMax, popDay, advisories, sca,
     am: { txt: mode(am), pop: pop(am) }, pm: { txt: mode(pm), pop: pop(pm) },
-    knee, dries, tideHead, tideSub, series, hilo, dive, vis, hasHourly: hours.length > 0, best, moon };
+    knee, dries, tideHead, tideSub, series, hilo, dive, vis, hasHourly: hours.length > 0, moon };
 }
 
 // ---------- rendering ----------
@@ -480,6 +463,11 @@ function boatHTML(d) {
   const B = [['kayak', 'Kayak / SUP'], ['skiff', 'Small skiff'], ['cc', 'Center console']];
   return `<div class="pills">${B.map(([id, l]) => `<button data-boat="${id}" aria-pressed="${boat === id}">${l}</button>`).join('')}</div><p style="margin:0;font-size:14px">${esc(boatText(d, boat))}</p>`;
 }
+function moonRows(d) {
+  const m = d.moon; if (!m) return [];
+  const t = (...types) => m.ev.filter(e => types.includes(e.type)).sort((a, b) => a.t - b.t).map(e => '~' + fmtTime(new Date(e.t))).join(', ') || '—';
+  return [['Moon', `${m.name} · ${m.illum}%`], ['Best bite times (moon over/under)', t('over', 'under')], ['Good bite times (moonrise/set)', t('rise', 'set')]];
+}
 function renderDay(d) {
   const [label, color] = d.r ? RATING[d.r] : NO_RATING;
   if (!d.r) d.sub = 'Check weather.gov before heading out';
@@ -496,6 +484,7 @@ function renderDay(d) {
     ['Advisories', d.advisories.length ? d.advisories.map(a => a.event).join(', ') : 'None'],
     ['Chance of rain (7a–5p)', d.hasHourly ? d.popDay + '%' : '—'],
     ['Rain, last 3 days (MCBH)', d.rainIn != null ? d.rainIn.toFixed(2) + ' in' : '—'],
+    ...moonRows(d),
     ['Water quality', ctxState.brownWater ? 'Brown water advisory' : (ctxState.dohOk ? 'No advisory for the bay' : 'Check DOH link below')],
   ].map(([a, b]) => `<div class="row"><span>${esc(a)}</span><b>${esc(b)}</b></div>`).join('');
   const marine = d.cwf ? `<p class="sub" style="margin-top:8px">NWS marine forecast: “${esc(d.cwf.body)}”</p>` : '';
@@ -510,7 +499,6 @@ function renderDay(d) {
     <div><div class="t">${esc(d.r ? d.head : label)}</div><div class="s">${esc(d.sub)}</div><span class="sr">Bay rating ${d.r ?? 'unavailable'}: ${esc(label)}</span></div>
     <div class="dial"><b>${d.r ?? '–'}</b><span>of 5</span></div>
   </div>
-  ${bestHTML(d)}
   <div class="grid2">
     <div class="card ampm">${skyIcon(amTxt)}<div><div class="lab">Morning</div><div class="val">${esc(amTxt)}</div></div></div>
     <div class="card ampm">${skyIcon(pmTxt)}<div><div class="lab">Afternoon</div><div class="val">${esc(pmTxt)}</div></div></div>
@@ -522,27 +510,10 @@ function renderDay(d) {
     <div class="card"><div class="lab">Dive</div><div class="val">${esc(d.dive)}</div><div class="sub">${esc(d.vis)}${d.dive === '—' ? '' : ' vis'}${d.diveWhy ? ' · ' + esc(d.diveWhy) : ' (estimate)'}</div></div>
   </div>
   <div class="card tide"><div><div class="lab">Tide</div><div class="val">${esc(d.tideHead)}</div><div class="sub">${esc(d.tideSub || 'Tide data unavailable')}</div></div>${tideSVG(d)}</div>
-  ${moonHTML(d)}
-  ${section('cond', 'Full conditions', 'Wind, seas, advisories, rain, water', factors + marine)}
+  ${section('cond', 'Full conditions', 'Wind, seas, advisories, rain, water, moon', factors + marine)}
   ${section('boat', 'Your boat today', 'How today feels in a kayak, skiff or center console', boatHTML(d))}
   ${section('tips', 'Bay tips', 'Anchoring, wildlife, rules', tips + '<p class="sub" style="margin-top:8px">Injured turtle, seal or whale? NOAA hotline 1-888-256-9840</p>')}
   <div class="section"></div>`;
-}
-function bestHTML(d) {
-  const b = d.best; if (!b || d.windKt == null) return '';
-  const steady = b.kt >= d.landWindKt - 2;          // under 3 kt of difference isn’t worth planning around
-  const when = b.s < 12 && b.e > 12 ? hrTxt(b.s) + '–' + hrTxt(b.e) : hrTxt(b.s).slice(0, -1) + '–' + hrTxt(b.e);
-  const val = steady ? 'Steady all day' : when;
-  const why = steady ? `About ${b.kt} kt from morning to afternoon` : `~${b.kt} kt, vs up to ${d.landWindKt} kt later` .replace('later', b.s >= 12 ? 'earlier' : 'later');
-  return `<div class="card best" style="margin-top:8px"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#7fe3d0" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><div><div class="lab">Calmest window</div><div class="val">${esc(val)}</div><div class="sub">${esc(why)}</div></div></div>`;
-}
-function moonHTML(d) {
-  const m = d.moon; if (!m) return '';
-  const t = type => m.ev.filter(e => e.type === type).map(e => '~' + fmtTime(new Date(e.t)));
-  const major = [...t('over'), ...t('under')], minor = [...t('rise'), ...t('set')];
-  const sort = a => a.sort((x, y) => { const v = s => { const [h, mm] = s.slice(1, -1).split(':').map(Number); return (h % 12 + (s.endsWith('p') ? 12 : 0)) * 60 + mm; }; return v(x) - v(y); });
-  return `<div class="card best" style="margin-top:8px">${moonSVG(m.el)}<div><div class="lab">Moon &amp; bite times</div><div class="val">${esc(m.name)} · ${m.illum}%</div>
-    <div class="sub">Best: ${esc(sort(major).join(', ') || '—')} (moon over or under)<br>Good: ${esc(sort(minor).join(', ') || '—')} (moonrise, moonset)</div></div></div>`;
 }
 // the day's sky in one symbol: the wetter of morning and afternoon, with the rain chance under it
 function weekSky(d) {
