@@ -12,9 +12,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SITE = "https://seamajorseven.github.io/Kaneohebaytoday/"
-API = "https://graph.instagram.com/v25.0"
 MARK = ROOT / "posted.json"
-TOKEN, USER = os.environ.get("IG_TOKEN", ""), os.environ.get("IG_USER_ID", "")
+TOKEN, USER = os.environ.get("IG_TOKEN", "").strip(), os.environ.get("IG_USER_ID", "").strip()
+# Instagram-login keys start with IG; Facebook-login keys (EAA...) go through graph.facebook.com
+API = "https://graph.facebook.com/v25.0" if TOKEN.startswith("EAA") else "https://graph.instagram.com/v25.0"
 
 
 def call(method, path, **params):
@@ -36,7 +37,7 @@ def fetch_json(url):
 
 def renew_token():
     """Instagram tokens last 60 days; a refresh gives a fresh 60. Saved back only if we may write secrets."""
-    if not os.environ.get("GH_SECRETS_TOKEN"):
+    if not os.environ.get("GH_SECRETS_TOKEN") or TOKEN.startswith("EAA"):   # Facebook-login keys from the app dashboard don't expire
         return
     new = call("GET", "refresh_access_token", grant_type="ig_refresh_token").get("access_token")
     if new and new != TOKEN:
