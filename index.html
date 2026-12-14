@@ -60,7 +60,7 @@ h1{margin:2px 0 0;font-size:28px;line-height:1.05}
 .row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
 .row:first-child{border-top:0}
 .row b{font-weight:600;text-align:right}
-.week .wd{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:10px;align-items:center;padding:12px;border-radius:14px;background:var(--card);margin-bottom:8px}
+.week .wd{display:grid;grid-template-columns:44px 36px minmax(0,1fr) auto;gap:10px;align-items:center;padding:12px;border-radius:14px;background:var(--card);margin-bottom:8px}
 .dot{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;color:#04262d;font-weight:700;font-size:14px;flex:none}
 .note{font-size:12px;color:var(--dim);margin-top:14px;line-height:1.5}
 .warn{background:#3a2f17;color:#f7e2b0;border-radius:12px;padding:10px 12px;font-size:13px;margin-bottom:8px}
@@ -416,11 +416,22 @@ function renderDay(d) {
   ${section('tips', 'Bay tips', 'Anchoring, wildlife, rules', tips + '<p class="sub" style="margin-top:8px">Injured turtle, seal or whale? NOAA hotline 1-888-256-9840</p>')}
   <div class="section"></div>`;
 }
+// the day's sky in one symbol: the wetter of morning and afternoon, with the rain chance under it
+function weekSky(d) {
+  const am = d.am?.txt || '', pm = d.pm?.txt || '', wetPm = /shower|rain|storm/i.test(pm) && !/shower|rain|storm/i.test(am);
+  const txt = wetPm ? pm : (am || pm || 'No forecast'), pop = Math.max(d.am?.pop || 0, d.pm?.pop || 0);
+  const say = am && pm && am !== pm ? am + ', then ' + pm.toLowerCase() : txt;
+  const light = /isolated/i.test(txt) && pop < 30;                    // a passing trade shower isn't a rainy day
+  const icon = light ? ICON.partsun : skyIcon(txt);
+  return `<div role="img" aria-label="${esc(say)}${pop >= 20 ? ', ' + pop + '% chance of rain' : ''}" title="${esc(say)}" style="display:flex;flex-direction:column;align-items:center;gap:2px">${icon}<span class="sub" style="font-size:11px;color:#9ed3f2;min-height:13px">${pop >= 20 ? pop + '%' : ''}</span></div>`;
+}
+
 function renderWeek(days) {
   return '<div class="week">' + days.map(d => {
     const [, color] = d.r ? RATING[d.r] : NO_RATING;
     const label = d.r ? d.head : NO_RATING[0];
     return `<div class="wd"><div><div class="disp" style="font-weight:700;font-size:18px">${esc(fmtDay(d.date,{weekday:'short'}))}</div><div class="sub">${esc(fmtDay(d.date,{month:'short',day:'numeric'}))}</div></div>
+      ${weekSky(d)}
       <div style="display:flex;flex-direction:column;gap:4px"><div style="display:flex;align-items:center;gap:8px"><span class="dot" style="background:${color}">${d.r ?? '–'}</span><b style="font-size:14px">${esc(label)}</b></div>
       <div class="sub">${d.windKt != null ? 'Bay ' + d.windKt + ' kt' + (d.gustShow ? ', gusts ' + d.gustShow : '') : 'Wind —'}${d.seasMax != null ? ' · outside ' + seasTxt(d.cwf) : ''}</div></div>
       <div class="sub" style="text-align:right;color:var(--mint)">Knee-high<br>${esc(kneeTxt(d))}</div></div>`;
