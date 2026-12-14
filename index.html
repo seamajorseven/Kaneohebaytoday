@@ -673,8 +673,8 @@ async function load() {
     const list = Array.isArray(doh) ? doh : (doh.list || doh.List || []);
     const near = /k[aā]ne[ʻ‘']?ohe|he[ʻ‘']?eia|kahalu[ʻ‘']?u|kualoa|windward o/i;
     brownWater = list.some(ev => /open/i.test(ev.status || '') && !ev.closedDate && (
-      ev.isStatewide || (ev.isIslandWide && /oahu/i.test(ev.island?.cleanName || '')) ||
-      near.test(JSON.stringify([ev.title, ev.locationName, ev.locations, ev.eventBeaches]))));
+      ev.isStatewide || (/oahu/i.test(ev.island?.cleanName || '') &&                 // Oʻahu only: there's a Kahaluʻu on Hawaiʻi Island too
+        (ev.isIslandWide || near.test(JSON.stringify([ev.title, ev.locationName, ev.locations, ev.eventBeaches]))))));
   }
   ctxState = {
     todayStr, water, rain3d: obs, hourly: hourly?.periods || null, gusts: hourly?.gusts || [], textGusts: hourly?.textGusts || {}, alerts, brownWater, dohOk: !!doh,
