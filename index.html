@@ -29,6 +29,10 @@ h1{margin:2px 0 0;font-size:28px;line-height:1.05}
 .verdict{border-radius:24px;padding:20px 22px;color:#04262d;display:flex;justify-content:space-between;align-items:center;gap:14px}
 .verdict .t{font-family:"Space Grotesk",system-ui,sans-serif;font-size:32px;font-weight:700;line-height:1.02}
 .verdict .s{font-size:15px;font-weight:600;margin-top:6px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.pills{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.pills button{min-height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:transparent;font-weight:600;cursor:pointer}
+.pills button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .dial{width:78px;height:78px;border-radius:50%;border:3px solid #04262d;display:flex;flex-direction:column;align-items:center;justify-content:center;flex:none}
 .dial b{font-family:"Space Grotesk",system-ui,sans-serif;font-size:32px;line-height:1}
 .dial span{font-size:12px;font-weight:600}
@@ -141,6 +145,19 @@ function sunTimes(dayStart) {           // dayStart = HST midnight
   return { rise, set, koolau };
 }
 
+// ---------- gridded data (gusts) ----------
+function expandGrid(layer) {
+  if (!layer?.values) return [];
+  const toKt = /km_h/.test(layer.uom || '') ? 0.539957 : /m_s/.test(layer.uom || '') ? 1.943844 : 1;
+  const out = [];
+  for (const v of layer.values) {
+    const [start, dur] = v.validTime.split('/');
+    const h = +(dur.match(/(\d+)H/) || [0, 0])[1] + 24 * +(dur.match(/(\d+)D/) || [0, 0])[1] || 1;
+    for (let i = 0; i < h; i++) out.push({ t: new Date(new Date(start).getTime() + i * 36e5), kt: Math.round(v.value * toKt) });
+  }
+  return out;
+}
+
 // ---------- parsing ----------
 const mphMax = s => Math.max(...(String(s).match(/\d+/g) || [0]).map(Number));
 function parseCWF(text) {
@@ -223,23 +240,36 @@ function buildDay(date, ctx) {
   const advisories = (ctx.alerts || []).filter(a => new Date(a.onset || a.effective) < dayEndT && new Date(a.ends || a.expires) > dayStartT);
   const sca = advisories.filter(a => /small craft|gale|storm warning|hurricane|tropical/i.test(a.event));
   const brown = ctx.brownWater;
+  const gustKt = (ctx.gusts || []).filter(g => g.t >= dayStartT && g.t < dayEndT).reduce((m, g) => Math.max(m, g.kt), 0) || null;
   const lateWind = Math.max(0, ...hours.filter(h => hourOf(new Date(h.startTime)) >= 15).map(h => mphMax(h.windSpeed) * 0.869)) - landWindKt;
 
   // rating
   let r = 5;
-  if (windKt != null) r -= windKt >= 25 ? 3 : windKt >= 20 ? 2 : windKt >= 15 ? 1 : 0;
+  const effWind = windKt == null ? null : Math.max(windKt, gustKt >= 25 ? 20 : 0);    // gusts 25+ count as a 20+ kt day
+  if (effWind != null) r -= effWind >= 25 ? 3 : effWind >= 20 ? 2 : effWind >= 15 ? 1 : 0;
+  if (windKt != null && gustKt != null && gustKt - windKt >= 10) r -= 1;              // puffy, unpredictable
   if (popDay >= 60) r -= 1;
   if (seasMax != null && seasMax >= 8 && r > 3) r = 3;
   if (seasMax != null && seasMax >= 14) r = Math.min(r, 2);      // big seas spill through the channels
   if (!cwf && r > 4) r = 4;                                       // past the marine forecast: don't promise a 5
+  if (gustKt >= 30) r = Math.min(r, 2);
+  if (gustKt >= 35) r = Math.min(r, 1);
   if (sca.length) r = Math.min(r, 2);
   if (brown) r = Math.min(r, 2);
   r = Math.max(1, Math.min(5, r));
   if (windKt == null) r = null;                                    // never rate a day we have no forecast for
-  let sub = r >= 4 ? 'Enjoy the bay' : r === 3 ? 'Stay in the bay today' : r === 2 ? 'Short trips close to the harbor' : 'Rough out there today';
-  if (seasMax != null && seasMax >= 8 && r >= 2) sub = 'Skip the channel today';
-  if (!cwf && r >= 3) sub = 'Early outlook';
-  if (lateWind >= 4 && r >= 3) sub = 'Go early, back by 4pm';
+  const dirWord = /^(NE|ENE|E)$/.test(windDir) ? 'trades' : (windDir ? windDir + ' wind' : 'wind');
+  const gusty = gustKt != null && windKt != null && gustKt >= windKt + 6;
+  const facts = [];
+  if (windKt != null) facts.push(`${windKt} kt ${dirWord}${gusty ? ', gusts ' + gustKt : ''}`);
+  if (seasMax != null) facts.push(`${cwf.seasMin}–${seasMax} ft past the reef`);
+  let head = r === 5 ? ((windKt ?? 99) <= 8 ? 'Glassy. Go.' : 'Great day on the bay')
+    : r === 4 ? 'Nice day on the bay'
+    : r === 3 ? (seasMax != null && seasMax >= 8 ? 'Bay’s nice, outside’s junk' : 'Decent day, bit breezy')
+    : r === 2 ? 'Choppy, stay close' : 'Sit this one out';
+  let sub = facts.join(' · ') || 'Check the forecast';
+  if (!cwf && r >= 3) sub = (facts[0] ? facts[0] + ' · ' : '') + 'early outlook';
+  if (lateWind >= 4 && r >= 3) sub += ' · go early';
   if (sca.length) sub = sca[0].event + ' in effect';
   if (brown) sub = 'Brown water advisory: stay out of the water';
 
@@ -271,7 +301,7 @@ function buildDay(date, ctx) {
   if (windKt == null) { dive = '—'; vis = 'Needs the forecast'; }
   if (brown) { dive = 'Stay out'; vis = 'Brown water advisory'; }
 
-  return { date, dayStr, sun, r, sub, windKt, windDir, landWindKt, cwf, seasMax, popDay, advisories, sca,
+  return { date, dayStr, sun, r, sub, head, gustKt, windKt, windDir, landWindKt, cwf, seasMax, popDay, advisories, sca,
     am: { txt: mode(am), pop: pop(am) }, pm: { txt: mode(pm), pop: pop(pm) },
     knee, dries, tideHead, tideSub, series, hilo, dive, vis, hasHourly: hours.length > 0 };
 }
@@ -291,17 +321,41 @@ const kneeTxt = d => d.knee.length ? d.knee.map(w => fmtTime(w[0]) + '–' + fmt
 function section(id, title, sub, body) {
   return `<div class="section" id="s-${id}"><button aria-expanded="false" data-sec="${id}"><span>${esc(title)}<small>${esc(sub)}</small></span>${ICON.chev}</button><div class="body">${body}</div></div>`;
 }
+let boat = 'kayak';
+function boatText(d, kind) {
+  const w = d.windKt, g = d.gustKt, s = d.seasMax, gusty = g != null && w != null && g >= w + 8;
+  if (w == null) return 'Needs the forecast.';
+  const t = [];
+  if (kind === 'kayak') {
+    t.push(w <= 10 ? 'Easy paddling.' : w <= 15 ? 'Doable. You’ll work into the wind heading out.' : 'Hard work past 15 kt. The paddle out is a slog into the trades; go early or stay close to shore.');
+    if (gusty) t.push(`Gusts to ${g} kt can push you off course.`);
+  } else if (kind === 'skiff') {
+    t.push(w <= 12 ? 'Smooth inside the reef.' : w <= 18 ? 'Some chop. Comfortable if you go slow.' : 'Wet, bumpy ride. Fine inside the reef if you go slow.');
+    if (s >= 8) t.push('Skip the channel.');
+    if (gusty) t.push(`Expect gusts to ${g} kt.`);
+  } else {
+    t.push(w <= 15 && (s ?? 99) < 6 ? 'Good day to head outside too.' : 'Comfortable inside the bay.');
+    if (s >= 8) t.push(`The channel and outside are lumpy with ${d.cwf.seasMin}–${s} ft seas.`);
+    if (g >= 30) t.push(`Gusts near ${g} kt: watch your anchor.`);
+  }
+  return t.join(' ');
+}
+function boatHTML(d) {
+  const B = [['kayak', 'Kayak / SUP'], ['skiff', 'Small skiff'], ['cc', 'Center console']];
+  return `<div class="pills">${B.map(([id, l]) => `<button data-boat="${id}" aria-pressed="${boat === id}">${l}</button>`).join('')}</div><p style="margin:0;font-size:14px">${esc(boatText(d, boat))}</p>`;
+}
 function renderDay(d) {
   const [label, color] = d.r ? RATING[d.r] : NO_RATING;
   if (!d.r) d.sub = 'Check weather.gov before heading out';
   const windVal = d.windKt != null ? `${esc(d.windDir)} to ${d.windKt} kt` : '—';
-  const windSub = d.cwf ? 'Marine forecast, windward waters' : (d.hasHourly ? 'Land forecast at the harbor' : 'No forecast yet');
+  const windSub = (d.gustKt ? `Gusts ${d.gustKt} kt · ` : '') + (d.cwf ? 'marine forecast' : (d.hasHourly ? 'land forecast at the harbor' : 'no forecast yet'));
   const seasVal = d.seasMax != null ? `${d.cwf.seasMin}–${d.seasMax} ft` : '—';
   const seasSub = d.seasMax == null ? 'Beyond the marine forecast' : d.seasMax >= 8 ? 'Skip the channel' : 'Outside the reef';
   const amTxt = d.am.txt === '—' ? 'No forecast yet' : d.am.txt, pmTxt = d.pm.txt === '—' ? 'No forecast yet' : d.pm.txt;
   const factors = [
     ['Wind (marine)', d.cwf ? d.cwf.windTxt || windVal : '—'],
     ['Wind at the harbor', d.hasHourly ? `up to ${d.landWindKt} kt` : '—'],
+    ['Gusts (7a–5p)', d.gustKt ? `up to ${d.gustKt} kt` : '—'],
     ['Seas outside the reef', seasVal],
     ['Advisories', d.advisories.length ? d.advisories.map(a => a.event).join(', ') : 'None'],
     ['Chance of rain (7a–5p)', d.hasHourly ? d.popDay + '%' : '—'],
@@ -316,7 +370,7 @@ function renderDay(d) {
   ].map(([t, b]) => `<div class="tip"><b>${esc(t)}</b><span>${esc(b)}</span></div>`).join('');
   return `
   <div class="verdict" style="background:${color}">
-    <div><div class="t">${esc(label)}</div><div class="s">${esc(d.sub)}</div></div>
+    <div><div class="t">${esc(d.r ? d.head : label)}</div><div class="s">${esc(d.sub)}</div><span class="sr">Bay rating ${d.r ?? 'unavailable'}: ${esc(label)}</span></div>
     <div class="dial"><b>${d.r ?? '–'}</b><span>of 5</span></div>
   </div>
   <div class="grid2">
@@ -331,15 +385,17 @@ function renderDay(d) {
   </div>
   <div class="card tide"><div><div class="lab">Tide</div><div class="val">${esc(d.tideHead)}</div><div class="sub">${esc(d.tideSub || 'Tide data unavailable')}</div></div>${tideSVG(d)}</div>
   ${section('cond', 'Full conditions', 'Wind, seas, advisories, rain, water', factors + marine)}
+  ${section('boat', 'Your boat today', 'How today feels in a kayak, skiff or center console', boatHTML(d))}
   ${section('tips', 'Bay tips', 'Anchoring, wildlife, rules', tips + '<p class="sub" style="margin-top:8px">Injured turtle, seal or whale? NOAA hotline 1-888-256-9840</p>')}
   <div class="section"></div>`;
 }
 function renderWeek(days) {
   return '<div class="week">' + days.map(d => {
-    const [label, color] = d.r ? RATING[d.r] : NO_RATING;
+    const [, color] = d.r ? RATING[d.r] : NO_RATING;
+    const label = d.r ? d.head : NO_RATING[0];
     return `<div class="wd"><div><div class="disp" style="font-weight:700;font-size:18px">${esc(fmtDay(d.date,{weekday:'short'}))}</div><div class="sub">${esc(fmtDay(d.date,{month:'short',day:'numeric'}))}</div></div>
       <div style="display:flex;flex-direction:column;gap:4px"><div style="display:flex;align-items:center;gap:8px"><span class="dot" style="background:${color}">${d.r ?? '–'}</span><b style="font-size:14px">${esc(label)}</b></div>
-      <div class="sub">${d.windKt != null ? 'Wind to ' + d.windKt + ' kt' : 'Wind —'}${d.seasMax != null ? ' · seas ' + d.cwf.seasMin + '–' + d.seasMax + ' ft' : ''}</div></div>
+      <div class="sub">${d.windKt != null ? 'Wind to ' + d.windKt + ' kt' + (d.gustKt ? ', gusts ' + d.gustKt : '') : 'Wind —'}${d.seasMax != null ? ' · seas ' + d.cwf.seasMin + '–' + d.seasMax + ' ft' : ''}</div></div>
       <div class="sub" style="text-align:right;color:var(--mint)">Knee-high<br>${esc(kneeTxt(d))}</div></div>`;
   }).join('') + '<p class="note">Days past the marine forecast use the land forecast at the harbor, so treat them as an early outlook.</p></div>';
 }
@@ -355,6 +411,8 @@ function render() {
 }
 document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { tab = b.dataset.tab; render(); } });
 $('view').addEventListener('click', e => {
+  const bt = e.target.closest('[data-boat]');
+  if (bt) { boat = bt.dataset.boat; const d = days[+tab] || days[0]; bt.closest('.body').innerHTML = boatHTML(d); return; }
   const b = e.target.closest('[data-sec]'); if (!b) return;
   const s = b.parentElement, open = !s.classList.contains('open');
   s.classList.toggle('open', open); b.setAttribute('aria-expanded', open);
@@ -370,7 +428,11 @@ async function load() {
   const [hourly, alerts, cwfText, hiloRaw, sixRaw, doh] = await Promise.all([
     safe('the hourly forecast', async () => {
       const pt = await getJSON(`${NWS}/points/${LAT},${LON}`, 'points');
-      return (await getJSON(pt.properties.forecastHourly, 'hourly')).properties.periods;
+      const [hr, grid] = await Promise.all([
+        getJSON(pt.properties.forecastHourly, 'hourly'),
+        getJSON(pt.properties.forecastGridData, 'grid').catch(() => null),
+      ]);
+      return { periods: hr.properties.periods, gusts: grid ? expandGrid(grid.properties.windGust) : [] };
     }),
     safe('marine advisories', async () => (await getJSON(`${NWS}/alerts/active?zone=${MARINE_ZONE}`, 'alerts')).features.map(f => f.properties)),
     safe('the marine forecast', async () => {
@@ -390,7 +452,7 @@ async function load() {
     brownWater = list.some(ev => { const s = JSON.stringify(ev); return /kaneohe|kāneʻohe|kāne‘ohe/i.test(s) && !/closed/i.test(String(ev.Status || ev.status || ev.EventStatus || s.match(/"[^"]*status[^"]*":"[^"]*"/i)?.[0] || '')); });
   }
   ctxState = {
-    todayStr, hourly, alerts, brownWater, dohOk: !!doh,
+    todayStr, hourly: hourly?.periods || null, gusts: hourly?.gusts || [], alerts, brownWater, dohOk: !!doh,
     cwf: cwfText ? parseCWF(cwfText) : null,
     hilo: (hiloRaw || []).map(p => ({ t: hst(p.t), v: +p.v, type: p.type })),
     tide6: (sixRaw || []).map(p => ({ t: hst(p.t), v: +p.v })),
