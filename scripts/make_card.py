@@ -25,6 +25,7 @@ PICK = r"""() => {
     .map(p => (p.type === 'H' ? 'High ' : 'Low ') + fmtTime(p.t));
   return {
     date: fmtDay(d.date, { weekday: 'short', month: 'short', day: 'numeric' }),
+    iso: d.dayStr,
     r: d.r, head: d.head,
     note: d.sca && d.sca.length ? d.sub : (d.series && d.series.length && d.knee.length ? 'Sandbar knee-high ' + kneeTxt(d) : ''),
     wind: d.windKt != null ? `${d.windDir ? d.windDir + ' ' : ''}${d.windKt} kt` : '—',
@@ -82,6 +83,39 @@ body{{margin:0;width:1200px;height:630px;background:#04262d;color:#eaf6f4;font-f
 </div></body></html>"""
 
 
+def story_html(c):
+    """Instagram story size, 1080x1920. Top and bottom ~250 px stay clear of Instagram's own buttons."""
+    esc = lambda s: (str(s).replace("&", "&amp;").replace("<", "&lt;"))
+    color = COLORS[c["r"]]
+    note = f'<div class="adv">{esc(c["note"])}</div>' if c["note"] else ""
+    lines = lambda xs: "".join(f"<div>{esc(x)}</div>" for x in xs)
+    icon = f'<svg width="76" height="76" viewBox="0 0 48 48" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">{ICONS[c["icon"]]}</svg>'
+    logo = LOGO.replace('width="84" height="84"', 'width="132" height="132"', 1)
+    wind = f'{esc(c["wind"])}' + (f'<span class="g"> · {esc(c["gust"])}</span>' if c["gust"] else "")
+    return f"""<!DOCTYPE html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{{margin:0;width:1080px;height:1920px;background:#04262d;color:#eaf6f4;font-family:Inter,sans-serif;overflow:hidden}}
+.wrap{{position:absolute;left:72px;right:72px;top:250px;bottom:260px;display:flex;flex-direction:column;gap:34px}}
+.top{{display:flex;align-items:center;gap:30px}} .brand{{font-size:64px;font-weight:800;line-height:1.02;letter-spacing:-.5px}} .date{{font-size:40px;font-weight:600;color:#7fe3d0;margin-top:8px}}
+.hero{{background:{color};color:#04262d;border-radius:44px;padding:44px 48px;display:flex;align-items:center;gap:30px}}
+.hero h1{{font-size:92px;line-height:1.02;margin:0;font-weight:800;letter-spacing:-1.5px}}
+.adv{{font-size:36px;font-weight:600;margin-top:14px}}
+.ring{{width:190px;height:190px;border-radius:50%;border:8px solid #04262d;display:flex;flex-direction:column;align-items:center;justify-content:center;flex:none}}
+.ring b{{font-size:100px;line-height:1}} .ring span{{font-size:32px;font-weight:700}}
+.t{{background:#0a3640;border-radius:36px;padding:30px 40px;display:flex;align-items:center;justify-content:space-between;gap:20px}}
+.lab{{font-size:36px;color:#7fe3d0;font-weight:700}} .val{{font-size:50px;font-weight:700;line-height:1.15}} .g{{font-weight:600;color:#a9c9c4}}
+.foot{{margin-top:auto;text-align:center}} .foot b{{display:block;font-size:44px;font-weight:800}} .foot span{{font-size:32px;color:#a9c9c4}}
+</style></head><body><div class="wrap">
+<div class="top">{logo}<div><div class="brand">Kāneʻohe Bay<br>Today</div><div class="date">{esc(c["date"])}</div></div></div>
+<div class="hero"><div style="flex:1"><h1>{esc(c["head"])}</h1>{note}</div><div class="ring"><b>{c["r"]}</b><span>of 5</span></div></div>
+<div class="t"><div><div class="lab">Wind</div><div class="val">{wind}</div></div></div>
+<div class="t"><div><div class="lab">Weather</div><div class="val">{lines(c["sky"])}</div></div>{icon}</div>
+<div class="t"><div><div class="lab">Tide</div><div class="val">{" · ".join(esc(x) for x in c["tides"])}</div></div></div>
+<div class="foot"><b>Full forecast</b><span>seamajorseven.github.io/Kaneohebaytoday</span></div>
+</div></body></html>"""
+
+
 def build(page, out):
     """page has index.html loaded (or loading). Returns the card data, or None if no rating."""
     for _ in range(180):  # up to 90 s for the forecast feeds
@@ -97,6 +131,12 @@ def build(page, out):
     page.set_content(card_html(c))
     page.wait_for_timeout(1500)  # web font
     page.screenshot(path=str(out))
+    page.set_viewport_size({"width": 1080, "height": 1920})
+    page.set_content(story_html(c))
+    page.wait_for_timeout(1500)
+    page.screenshot(path=str(Path(out).with_name("story.png")))
+    # tells the site which day story.png is for, so it never offers a stale one
+    Path(out).with_name("card.json").write_text(json.dumps({"date": c["iso"], "r": c["r"], "head": c["head"]}, ensure_ascii=False))
     return c
 
 

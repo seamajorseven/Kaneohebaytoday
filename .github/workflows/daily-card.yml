@@ -32,9 +32,9 @@ jobs:
         run: python scripts/make_card.py share.png
       - name: Commit if it changed
         run: |
-          if git diff --quiet -- share.png; then echo "No change"; exit 0; fi
+          if git diff --quiet -- share.png story.png card.json && [ -z "$(git status --porcelain -- story.png card.json)" ]; then echo "No change"; exit 0; fi
           git config user.name "kbt-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add share.png
+          git add share.png story.png card.json
           git commit -m "Daily card $(TZ=Pacific/Honolulu date +%Y-%m-%d)"
           git push

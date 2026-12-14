@@ -39,7 +39,11 @@ h1{margin:2px 0 0;font-size:28px;line-height:1.05}
 .temps{font-size:13px;color:var(--soft);margin-top:4px}
 .temps b{color:var(--ink);font-weight:600}
 .sun{font-size:12px;color:var(--dim);text-align:right;line-height:1.5;flex:none}
-.tabs{display:flex;gap:8px;margin:0 4px 14px}
+.tabs{display:flex;gap:8px;margin:0 4px 14px;position:relative}
+.sharemenu{position:absolute;right:0;top:52px;z-index:5;background:var(--ink);border-radius:16px;padding:6px;box-shadow:0 10px 30px rgba(0,0,0,.4);display:flex;flex-direction:column;min-width:190px}
+.sharemenu[hidden]{display:none}
+.tabs .sharemenu button{border:0;background:transparent;color:var(--bg);text-align:left;font-size:16px;font-weight:600;min-height:44px;padding:0 14px;border-radius:12px}
+.tabs .sharemenu button:hover{background:#d3ebe7}
 .tabs button{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:transparent;font-weight:600;cursor:pointer}
 .tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .tabs button{white-space:nowrap}
@@ -106,7 +110,8 @@ h1{margin:2px 0 0;font-size:28px;line-height:1.05}
     <button data-tab="0" aria-pressed="true">Today</button>
     <button data-tab="1" aria-pressed="false">Tomorrow</button>
     <button data-tab="week" aria-pressed="false">7 days</button>
-    <button id="share" class="share" type="button" aria-label="Share today's conditions" title="Share"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>
+    <button id="share" class="share" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Share today's conditions" title="Share"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>
+    <div id="sharemenu" class="sharemenu" hidden><button data-share="link">Send link</button><button data-share="story">Instagram story</button></div>
   </div>
   <div id="warnings"></div>
   <div id="view"><div class="card skeleton">Pulling the latest forecast, tides and advisories…</div></div>
@@ -556,7 +561,9 @@ function render() {
 document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) { tab = b.dataset.tab; render(); } });
 // Share: a short text summary of the day on screen plus the bare link, so Messages builds the link card.
 // A date tag on the link keeps Messages from showing an old cached preview.
-$('share').addEventListener('click', async () => {
+// Share: a short summary of the day plus a date-tagged link (so Messages shows a fresh preview card).
+// When today's story picture is ready, the button first offers "Send link" or "Instagram story".
+async function shareLink() {
   const d = (tab === 'week' ? days[0] : days[+tab]) || days[0];
   const base = location.origin + location.pathname, now = new Date();
   const url = base + '?d=' + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0');
@@ -570,7 +577,30 @@ $('share').addEventListener('click', async () => {
     await navigator.clipboard.writeText(text + '\n' + url);
     const b = $('share'); b.setAttribute('aria-label', 'Copied'); b.style.background = 'var(--mint)'; b.style.color = 'var(--bg)'; setTimeout(() => { b.removeAttribute('style'); b.setAttribute('aria-label', 'Share today’s conditions'); }, 1500);
   } catch (err) { /* share sheet closed */ }
+}
+let storyFile = null;
+async function loadStory() {                       // fetched ahead of time: iPhones only open the share sheet straight from a tap
+  try {
+    const card = await (await fetch('card.json?t=' + Date.now(), { cache: 'no-store' })).json();
+    if (card.date !== ymd(new Date())) return;      // yesterday's picture: don't offer it
+    const blob = await (await fetch('story.png?d=' + card.date)).blob();
+    const f = new File([blob], `kaneohe-bay-today-${card.date}.png`, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [f] })) storyFile = f;
+  } catch (e) { /* no story today */ }
+}
+const menu = $('sharemenu');
+$('share').addEventListener('click', e => {
+  if (!storyFile) return shareLink();
+  menu.hidden = !menu.hidden; $('share').setAttribute('aria-expanded', !menu.hidden);
+  e.stopPropagation();
 });
+menu.addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  menu.hidden = true; $('share').setAttribute('aria-expanded', 'false');
+  if (b.dataset.share === 'link') return shareLink();
+  try { await navigator.share({ files: [storyFile] }); } catch (err) { /* closed */ }
+});
+document.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target)) { menu.hidden = true; $('share').setAttribute('aria-expanded', 'false'); } });
 $('view').addEventListener('click', e => {
   const bt = e.target.closest('[data-boat]');
   if (bt) { boat = bt.dataset.boat; const d = days[+tab] || days[0]; bt.closest('.body').innerHTML = boatHTML(d); return; }
@@ -651,7 +681,8 @@ async function load() {
   $('sources').innerHTML = `Updated ${esc(when)} HST from the <a href="https://www.weather.gov/hfo/">National Weather Service</a>, <a href="https://tidesandcurrents.noaa.gov/stationhome.html?id=${TIDE_STATION}">NOAA tides (Mokuoloe)</a> and the <a href="https://eha-cloud.doh.hawaii.gov/cwb/#!/landing">Hawaiʻi Department of Health</a>.${ctxState.dohOk ? '' : ' <b>Water quality:</b> <a href="https://eha-cloud.doh.hawaii.gov/cwb/#!/landing">check current DOH advisories</a>.'}`;
 }
 load();
-setInterval(() => { warnings.length = 0; load(); }, 30 * 60e3);   // refresh every 30 min while open
+loadStory();
+setInterval(() => { warnings.length = 0; load(); loadStory(); }, 30 * 60e3);   // refresh every 30 min while open
 }
 </script>
 </body>
