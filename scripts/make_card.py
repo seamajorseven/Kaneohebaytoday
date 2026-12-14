@@ -33,7 +33,7 @@ PICK = r"""(i = 0) => {
     knee: d.series && d.series.length && d.knee.length ? kneeTxt(d) : '',
     early: !d.cwf,
     r: d.r, head: d.head,
-    note: d.sca && d.sca.length ? d.sub : d.split ? `${d.split.am > d.split.pm ? 'Best before noon' : 'Better after noon'} · AM ${d.split.am}, PM ${d.split.pm}` : (d.series && d.series.length && d.knee.length ? 'Sandbar knee-high ' + kneeTxt(d) : ''),
+    note: /^Brown water/.test(d.sub || '') ? 'Brown water advisory: Health Dept. advises staying out' : d.sca && d.sca.length ? d.sub : d.split ? `${d.split.am > d.split.pm ? 'Best before noon' : 'Better after noon'} · AM ${d.split.am}, PM ${d.split.pm}` : (d.series && d.series.length && d.knee.length ? 'Sandbar knee-high ' + kneeTxt(d) : ''),
     wind: d.windKt != null ? `${d.windDir ? d.windDir + ' ' : ''}${d.windKt} kt` : '—',
     gust: d.gustShow ? `gusts ${d.gustShow} kt` : '',
     sky: am && pm && am !== pm ? [am + ', then ' + pm.toLowerCase()] : [am || pm || '—'],

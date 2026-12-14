@@ -400,7 +400,7 @@ function buildDay(date, ctx) {
   else if (lateWind >= 4 && r >= 3) sub += ' · go early';
   if (showery && popDay < 40) sub += ' · showery';
   if (sca.length) sub = sca[0].event + (split ? ` · AM ${split.am}, PM ${split.pm}` : ' in effect');
-  if (brown) sub = 'Brown water advisory: stay out of the water';
+  if (brown) sub = 'Brown water advisory: Health Department advises staying out; runoff is worst near stream mouths';
 
   // tides
   const series = (ctx.tide6 || []).filter(p => ymd(p.t) === dayStr || Math.abs(p.t - midnight) < 864e5 * 1.2);
