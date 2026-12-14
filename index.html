@@ -253,13 +253,16 @@ function buildDay(date, ctx) {
   // rating
   let r = 5;
   const effWind = windKt == null ? null : Math.max(windKt, gustKt >= 25 ? 20 : 0);    // gusts 25+ count as a 20+ kt day
-  if (effWind != null) r -= effWind >= 25 ? 3 : effWind >= 20 ? 2 : effWind >= 15 ? 1 : 0;
-  if (windKt != null && gustKt != null && gustKt - windKt >= 10) r -= 1;              // puffy, unpredictable
-  if (popDay >= 60) r -= 1;
+  if (effWind != null) r -= effWind >= 22 ? 3 : effWind >= 17 ? 2 : effWind >= 12 ? 1 : 0;
+  if (windKt != null && gustKt != null && gustKt - windKt >= 10 && effWind < 17) r -= 1;              // puffy, unpredictable
+  const wet = popDay >= 40;
+  if (wet) r -= 1;                                                 // a real chance of showers
+  if (popDay >= 60) r -= 1;                                        // likely rain
   const roughOutside = (seasMax ?? 0) >= 8 || (marineKt ?? 0) >= 20;
   if (roughOutside && r > 3) r = 3;                                 // bay may be fine, outside isn't
   if (seasMax != null && seasMax >= 14) r = Math.min(r, 2);      // big seas spill through the channels
-  if (!cwf && r > 4) r = 4;                                       // past the marine forecast: don't promise a 5
+  const early = !cwf && r > 3;
+  if (early) r = 3;                                       // past the marine forecast: an early look only
   if (gustKt >= 30) r = Math.min(r, 2);
   if (gustKt >= 35) r = Math.min(r, 1);
   if (sca.length) r = Math.min(r, 2);
@@ -273,7 +276,7 @@ function buildDay(date, ctx) {
   if (seasMax != null) facts.push(`${seasTxt(cwf)} outside`);
   let head = r === 5 ? ((windKt ?? 99) <= 8 ? 'Glassy. Go.' : 'Great day on the bay')
     : r === 4 ? 'Nice day on the bay'
-    : r === 3 ? (roughOutside ? 'Bay’s nice, outside’s junk' : 'Decent day, bit breezy')
+    : r === 3 ? (early ? 'Looks decent so far' : roughOutside ? 'Bay’s nice, outside’s junk' : wet && (effWind ?? 0) < 12 ? 'Decent day, some showers' : 'Decent day, bit breezy')
     : r === 2 ? 'Choppy, stay close' : 'Sit this one out';
   let sub = facts.join(' · ') || 'Check the forecast';
   if (!cwf && r >= 3) sub = (facts[0] ? facts[0] + ' · ' : '') + 'early outlook';
