@@ -667,11 +667,14 @@ async function load() {
     safe('DOH', async () => { const j = await (await fetch('doh.json?t=' + Date.now(), { cache: 'no-store' })).json(); return j.ok && Date.now() - Date.parse(j.checked) < 18 * 36e5 ? j.data : null; }),
   ]);
 
-  // Health Department: any open brown water advisory mentioning Kāneʻohe Bay
+  // Health Department: an open brown water advisory for the bay, for windward spots around it, for all of Oʻahu or statewide
   let brownWater = false;
   if (doh) {
-    const list = Array.isArray(doh) ? doh : (doh.List || doh.list || doh.events || []);
-    brownWater = list.some(ev => { const s = JSON.stringify(ev); return /kaneohe|kāneʻohe|kāne‘ohe/i.test(s) && !/closed/i.test(String(ev.Status || ev.status || ev.EventStatus || s.match(/"[^"]*status[^"]*":"[^"]*"/i)?.[0] || '')); });
+    const list = Array.isArray(doh) ? doh : (doh.list || doh.List || []);
+    const near = /k[aā]ne[ʻ‘']?ohe|he[ʻ‘']?eia|kahalu[ʻ‘']?u|kualoa|windward o/i;
+    brownWater = list.some(ev => /open/i.test(ev.status || '') && !ev.closedDate && (
+      ev.isStatewide || (ev.isIslandWide && /oahu/i.test(ev.island?.cleanName || '')) ||
+      near.test(JSON.stringify([ev.title, ev.locationName, ev.locations, ev.eventBeaches]))));
   }
   ctxState = {
     todayStr, water, rain3d: obs, hourly: hourly?.periods || null, gusts: hourly?.gusts || [], textGusts: hourly?.textGusts || {}, alerts, brownWater, dohOk: !!doh,
