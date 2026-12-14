@@ -47,7 +47,13 @@ PICK = r"""(i = 0) => {
       const W = d.windKt, G = d.gustKt ?? W, sca = !!(d.sca && d.sca.length), dv = /Good|Fair/.test(d.dive || '');
       if (W == null) return null;
       const night = (d.hilo || []).some(p => p.type === 'L' && p.v <= 0.5 && d.sun && (+new Date(p.t) >= +d.sun.set || +new Date(p.t) <= +d.sun.rise));
-      return { fishing: d.r >= 2, snorkel: dv && W <= 15, spear: dv && !sca, sandbar: !!(d.knee && d.knee.length) && !sca && W <= 18,
+      // fishing: fishable wind, clean water, and a bite window worth getting up for:
+      // a moon "best bite" within 90 min of sunrise or sunset, or within ~3 days of a new or full moon
+      const near = (t, ref) => ref && Math.abs(+new Date(t) - +ref) <= 90 * 6e4;
+      const dawnDusk = d.moon && d.sun && d.moon.ev.some(e => (e.type === 'over' || e.type === 'under') && (near(e.t, d.sun.rise) || near(e.t, d.sun.set)));
+      const el = d.moon ? d.moon.el : 90, bigTide = el <= 37 || el >= 323 || Math.abs(el - 180) <= 37;
+      const fishing = W <= 15 && !/Brown water/i.test(d.sub || '') && (dawnDusk || bigTide);
+      return { fishing, snorkel: dv && W <= 15, spear: dv && !sca, sandbar: !!(d.knee && d.knee.length) && !sca && W <= 18,
         tube: W <= 10 && d.r >= 3, offshore: d.cwf != null && d.seasMax != null && d.seasMax < 6 && (d.marineKt ?? 99) < 20 && !sca,
         sup: W <= 10 && G < 16, kayak: W <= 14, canoe: W <= 15, kite: W >= 15 && W <= 25 && G < 32, sailing: W >= 8 && W <= 18 && !sca, torch: night };
     })(),
