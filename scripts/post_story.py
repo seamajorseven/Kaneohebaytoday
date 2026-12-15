@@ -51,7 +51,7 @@ def main():
         print("No Instagram secrets yet; skipping.")
         return
     today = datetime.now(timezone(timedelta(hours=-10))).strftime("%Y-%m-%d")
-    if MARK.exists() and json.loads(MARK.read_text()).get("date") == today:
+    if MARK.exists() and json.loads(MARK.read_text()).get("date") == today and not os.environ.get("STORY_AGAIN"):
         print("Already posted today.")
         return
     # wait until the live site serves today's card (GitHub Pages takes a minute after each change)

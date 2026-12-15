@@ -11,6 +11,9 @@ on:
       feed:
         description: "Feed post: auto (weekly / standout days) or intro (one-time launch post)"
         default: auto
+      story:
+        description: "Story: once (skip if already posted today) or again (post a fresh one anyway)"
+        default: once
 
 permissions:
   contents: write
@@ -34,6 +37,7 @@ jobs:
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           GH_SECRETS_TOKEN: ${{ secrets.GH_SECRETS_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          STORY_AGAIN: ${{ github.event.inputs.story == 'again' && '1' || '' }}
         run: python scripts/post_story.py
       - name: Feed post (Sundays, standout days, or the launch post)
         env:

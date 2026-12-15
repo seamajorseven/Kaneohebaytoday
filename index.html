@@ -347,6 +347,11 @@ function buildDay(date, ctx) {
   const gustFrom = new Date(dayStr + 'T06:00:00-10:00'), gustTo = new Date(dayStr + 'T18:00:00-10:00');
   const gridGust = (ctx.gusts || []).filter(g => g.t >= gustFrom && g.t < gustTo).reduce((m, g) => Math.max(m, g.kt), 0);
   const gustKt = Math.max(gridGust, ctx.textGusts?.[dayStr] || 0) || null;
+  // live: Marine Corps base (MCBH) readings over the last hour, today in daylight only
+  const nowT = Date.now(), hNow = hourOf(new Date());
+  const recent = dayStr === ctx.todayStr && hNow >= 6.5 && hNow < 17 ? (ctx.rain3d?.wind || []).filter(x => nowT - x.t < 75 * 6e4) : [];
+  const liveKt = recent.length ? Math.round(recent.reduce((a, x) => a + x.kt, 0) / recent.length) : null;
+  const liveGust = recent.length ? Math.round(Math.max(0, ...recent.map(x => x.gust || 0))) || null : null;
   const lateWind = Math.max(0, ...hours.filter(h => hourOf(new Date(h.startTime)) >= 15).map(h => mphMax(h.windSpeed) * 0.869)) - landWindKt;
 
   // rating: the same rules for the morning (7a–12p) and the afternoon (12–5p); the day gets the better half
@@ -354,12 +359,15 @@ function buildDay(date, ctx) {
   const showery = am.length > 0 && pm.length > 0 && rainy(mode(am)) && rainy(mode(pm));   // gray all day, even at a low %
   const roughOutside = (seasMax ?? 0) >= 8 || (marineKt ?? 0) >= 20;
   const textGust = ctx.textGusts?.[dayStr] || 0;
+  let blowing = false;                                               // actually windier than forecast right now
   const rateHalf = (hrs, h0, h1) => {
     if (!hrs.length && daytime.length) return null;
-    const w = hrs.length ? Math.round(Math.max(0, ...hrs.map(h => mphMax(h.windSpeed))) * 0.869) : windKt;
+    let w = hrs.length ? Math.round(Math.max(0, ...hrs.map(h => mphMax(h.windSpeed))) * 0.869) : windKt;
     if (w == null) return null;
     const t0 = new Date(dayStr + `T${String(h0).padStart(2, '0')}:00:00-10:00`), t1 = new Date(dayStr + `T${h1}:00:00-10:00`);
-    const g = (ctx.gusts || []).filter(x => x.t >= t0 && x.t < t1).reduce((m, x) => Math.max(m, x.kt), 0) || textGust || null;
+    let g = (ctx.gusts || []).filter(x => x.t >= t0 && x.t < t1).reduce((m, x) => Math.max(m, x.kt), 0) || textGust || null;
+    if (liveKt != null && nowT < t1 && liveKt >= w + 4) { w = liveKt; blowing = true; }   // the rest of today: trust the station over the forecast
+    if (liveGust != null && nowT < t1 && liveGust > (g || 0)) g = liveGust;
     const p = hrs.length ? pop(hrs) : popDay;
     const adv = sca.some(a => new Date(a.onset || a.effective) < t1 && new Date(a.ends || a.expires) > t0);
     let r = 5;
@@ -382,7 +390,7 @@ function buildDay(date, ctx) {
   let r = afternoonNow && rPM != null ? rPM : Math.max(rAM ?? 0, rPM ?? 0) || null;
   if (windKt == null) r = null;                                    // never rate a day we have no forecast for
   const split = r != null && !afternoonNow && rAM != null && rPM != null && rAM !== rPM ? { am: rAM, pm: rPM } : null;
-  const effWind = windKt == null ? null : Math.max(windKt, gustKt >= 25 ? 20 : 0);
+  const effWind = windKt == null ? null : Math.max(windKt, blowing ? liveKt : 0, gustKt >= 25 ? 20 : 0);
   const wet = popDay >= 40 || showery;
   const early = !cwf && r === 3;
   const dirWord = /^(NE|ENE|E)$/.test(windDir) ? 'trades' : (windDir ? windDir + ' wind' : 'wind');
@@ -392,13 +400,14 @@ function buildDay(date, ctx) {
   if (seasMax != null) facts.push(`${seasTxt(cwf)} outside`);
   let head = r === 5 ? ((windKt ?? 99) <= 8 ? 'Glassy. Go.' : 'Great day on the bay')
     : r === 4 ? 'Nice day on the bay'
-    : r === 3 ? (early ? 'Looks decent so far' : roughOutside ? 'Bay’s nice, outside’s junk' : wet && (effWind ?? 0) < 12 ? 'Decent day, some showers' : 'Decent day, bit breezy')
+    : r === 3 ? (early ? 'Looks decent so far' : roughOutside ? ((effWind ?? 0) >= 17 ? 'Breezy inside, rough outside' : 'Bay’s nice, outside’s junk') : wet && (effWind ?? 0) < 12 ? 'Decent day, some showers' : 'Decent day, bit breezy')
     : r === 2 ? 'Choppy, stay close' : 'Sit this one out';
   let sub = facts.join(' · ') || 'Check the forecast';
   if (!cwf && r >= 3) sub = (facts[0] ? facts[0] + ' · ' : '') + 'early outlook';
   if (split) sub = (split.am > split.pm ? 'Best before noon' : 'Better after noon') + ` · AM ${split.am}, PM ${split.pm}` + (facts[0] ? ' · ' + facts[0] : '');
   else if (lateWind >= 4 && r >= 3) sub += ' · go early';
   if (showery && popDay < 40) sub += ' · showery';
+  if (blowing) sub = `Blowing ${liveKt} kt now${liveGust ? ', gusts ' + liveGust : ''}, more than forecast` + (facts[1] ? ' · ' + facts[1] : '');
   if (sca.length) sub = sca[0].event + (split ? ` · AM ${split.am}, PM ${split.pm}` : ' in effect');
   if (brown) sub = 'Brown water advisory: Health Department advises staying out; runoff is worst near stream mouths';
 
@@ -447,7 +456,7 @@ function buildDay(date, ctx) {
   const gustShow = gustKt != null && windKt != null && gustKt > windKt + 2 ? gustKt : null;
   return { date, dayStr, sun, r, split, sub, head, gustKt, gustShow, diveWhy, rainIn: daysOut <= 1 ? rain : null, air, windKt, marineKt, roughOutside, windDir, landWindKt, cwf, seasMax, popDay, advisories, sca,
     am: { txt: mode(am), pop: pop(am) }, pm: { txt: mode(pm), pop: pop(pm) },
-    knee, dries, tideHead, tideSub, series, hilo, dive, vis, hasHourly: hours.length > 0, moon, over: isToday && hourOf(new Date()) >= 17 };
+    knee, dries, tideHead, tideSub, series, hilo, dive, vis, hasHourly: hours.length > 0, moon, liveKt, liveGust, blowing, over: isToday && hourOf(new Date()) >= 17 };
 }
 
 // ---------- rendering ----------
@@ -502,7 +511,7 @@ function renderDay(d) {
     d.sub = t ? 'Tomorrow: ' + (t.r ? `${t.head} · ${t.r} of 5` : 'no forecast yet') : '';
   }
   const windVal = d.windKt != null ? `${esc(d.windDir)} ${d.windKt} kt` : '—';
-  const windSub = (d.gustShow ? `Gusts ${d.gustShow} kt · ` : '') + (d.hasHourly ? 'harbor forecast' : d.cwf ? 'open-water forecast' : d.over ? 'daytime’s over' : 'no forecast yet');
+  const windSub = (d.liveKt != null ? `Now ${d.liveKt} kt at MCBH · ` : '') + (d.gustShow ? `Gusts ${d.gustShow} kt · ` : '') + (d.hasHourly ? 'forecast' : d.cwf ? 'open-water forecast' : d.over ? 'daytime’s over' : 'no forecast yet');
   const seasVal = d.seasMax != null ? seasTxt(d.cwf) : '—';
   const seasSub = d.seasMax == null ? 'Beyond the marine forecast' : (d.marineKt != null ? `Wind to ${d.marineKt} kt` : '') + (d.roughOutside ? ' · skip the channel' : '');
   const none = d.over ? 'Day’s done' : 'No forecast yet', amTxt = d.am.txt === '—' ? none : d.am.txt, pmTxt = d.pm.txt === '—' ? none : d.pm.txt;
@@ -665,8 +674,10 @@ async function load() {
     safe('rain', async () => {
       const o = await getJSON(`${NWS}/stations/PHNG/observations?start=${since}`, 'obs');
       const vals = (o.features || []).map(f => f.properties?.precipitationLastHour?.value).filter(v => v != null);
-      if (vals.length < 12) throw new Error('not enough rain reports');
-      return { inches: vals.reduce((a, b) => a + b, 0) / 25.4, n: vals.length };
+      const kt = q => q?.value == null ? null : q.value * (/m_s/.test(q.unitCode || '') ? 1.94384 : 0.539957);   // km/h or m/s → kt
+      const wind = (o.features || []).map(f => ({ t: Date.parse(f.properties?.timestamp), kt: kt(f.properties?.windSpeed), gust: kt(f.properties?.windGust) }))
+        .filter(x => x.kt != null && !isNaN(x.t));
+      return { inches: vals.length >= 12 ? vals.reduce((a, b) => a + b, 0) / 25.4 : null, n: vals.length, wind };
     }),
     // the Health Department blocks browsers, so the morning GitHub job saves its advisories here (doh.json)
     safe('DOH', async () => { const j = await (await fetch('doh.json?t=' + Date.now(), { cache: 'no-store' })).json(); return j.ok && Date.now() - Date.parse(j.checked) < 18 * 36e5 ? j.data : null; }),
