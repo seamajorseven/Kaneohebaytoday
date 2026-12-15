@@ -18,7 +18,7 @@ concurrency:
 jobs:
   card:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -27,7 +27,10 @@ jobs:
       - name: Install Playwright
         run: |
           pip install playwright==1.49.1
-          python -m playwright install --with-deps chromium
+          python -m playwright install chromium
+          # the runner usually has Chromium's libraries already; the slow apt install only runs if it can't start
+          python -c "from playwright.sync_api import sync_playwright as p; b=p().start().chromium.launch(); b.close()" \
+            || python -m playwright install-deps chromium
       - name: Check Health Department brown water advisories
         run: python scripts/fetch_doh.py
       - name: Draw today's card
