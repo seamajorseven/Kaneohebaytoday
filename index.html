@@ -447,7 +447,7 @@ function buildDay(date, ctx) {
   const gustShow = gustKt != null && windKt != null && gustKt > windKt + 2 ? gustKt : null;
   return { date, dayStr, sun, r, split, sub, head, gustKt, gustShow, diveWhy, rainIn: daysOut <= 1 ? rain : null, air, windKt, marineKt, roughOutside, windDir, landWindKt, cwf, seasMax, popDay, advisories, sca,
     am: { txt: mode(am), pop: pop(am) }, pm: { txt: mode(pm), pop: pop(pm) },
-    knee, dries, tideHead, tideSub, series, hilo, dive, vis, hasHourly: hours.length > 0, moon };
+    knee, dries, tideHead, tideSub, series, hilo, dive, vis, hasHourly: hours.length > 0, moon, over: isToday && hourOf(new Date()) >= 17 };
 }
 
 // ---------- rendering ----------
@@ -494,13 +494,18 @@ function moonRows(d) {
   return [['Moon', `${m.name} · ${m.illum}%`], ['Best bite times (moon over/under)', t('over', 'under')], ['Good bite times (moonrise/set)', t('rise', 'set')]];
 }
 function renderDay(d) {
-  const [label, color] = d.r ? RATING[d.r] : NO_RATING;
+  let [label, color] = d.r ? RATING[d.r] : NO_RATING;
   if (!d.r) d.sub = 'Check weather.gov before heading out';
+  if (d.over) {                                                        // after 5p: today's forecast hours are gone
+    const t = days[1];
+    label = 'That’s a wrap for today'; color = NO_RATING[1];
+    d.sub = t ? 'Tomorrow: ' + (t.r ? `${t.head} · ${t.r} of 5` : 'no forecast yet') : '';
+  }
   const windVal = d.windKt != null ? `${esc(d.windDir)} ${d.windKt} kt` : '—';
-  const windSub = (d.gustShow ? `Gusts ${d.gustShow} kt · ` : '') + (d.hasHourly ? 'harbor forecast' : d.cwf ? 'open-water forecast' : 'no forecast yet');
+  const windSub = (d.gustShow ? `Gusts ${d.gustShow} kt · ` : '') + (d.hasHourly ? 'harbor forecast' : d.cwf ? 'open-water forecast' : d.over ? 'daytime’s over' : 'no forecast yet');
   const seasVal = d.seasMax != null ? seasTxt(d.cwf) : '—';
   const seasSub = d.seasMax == null ? 'Beyond the marine forecast' : (d.marineKt != null ? `Wind to ${d.marineKt} kt` : '') + (d.roughOutside ? ' · skip the channel' : '');
-  const amTxt = d.am.txt === '—' ? 'No forecast yet' : d.am.txt, pmTxt = d.pm.txt === '—' ? 'No forecast yet' : d.pm.txt;
+  const none = d.over ? 'Day’s done' : 'No forecast yet', amTxt = d.am.txt === '—' ? none : d.am.txt, pmTxt = d.pm.txt === '—' ? none : d.pm.txt;
   const factors = [
     ['Wind in the bay (harbor)', d.hasHourly ? `up to ${d.landWindKt} kt` : '—'],
     ['Gusts at the harbor (6a–6p)', d.gustKt ? `up to ${d.gustKt} kt` : '—'],
@@ -521,8 +526,8 @@ function renderDay(d) {
   ].map(([t, b]) => `<div class="tip"><b>${esc(t)}</b><span>${esc(b)}</span></div>`).join('');
   return `
   <div class="verdict" style="background:${color}">
-    <div><div class="t">${esc(d.r ? d.head : label)}</div><div class="s">${esc(d.sub)}</div><span class="sr">Bay rating ${d.r ?? 'unavailable'}: ${esc(label)}</span></div>
-    <div class="dial"><b>${d.r ?? '–'}</b><span>of 5</span></div>
+    <div><div class="t">${esc(d.r && !d.over ? d.head : label)}</div><div class="s">${esc(d.sub)}</div><span class="sr">${d.over ? esc(label) + '. ' + esc(d.sub) : `Bay rating ${d.r ?? 'unavailable'}: ${esc(label)}`}</span></div>
+    <div class="dial"><b>${d.over ? (days[1]?.r ?? '–') : (d.r ?? '–')}</b><span>${d.over ? 'tmrw' : 'of 5'}</span></div>
   </div>
   <div class="grid2">
     <div class="card ampm">${skyIcon(amTxt)}<div><div class="lab">Morning</div><div class="val">${esc(amTxt)}</div></div></div>
@@ -552,11 +557,11 @@ function weekSky(d) {
 
 function renderWeek(days) {
   return '<div class="week">' + days.map(d => {
-    const [, color] = d.r ? RATING[d.r] : NO_RATING;
-    const label = d.r ? d.head : NO_RATING[0];
+    const [, color] = d.r && !d.over ? RATING[d.r] : NO_RATING;
+    const label = d.over ? 'Day’s done' : d.r ? d.head : NO_RATING[0];
     return `<div class="wd"><div><div class="disp" style="font-weight:700;font-size:18px">${esc(fmtDay(d.date,{weekday:'short'}))}</div><div class="sub">${esc(fmtDay(d.date,{month:'short',day:'numeric'}))}</div></div>
       ${weekSky(d)}
-      <div style="display:flex;flex-direction:column;gap:4px"><div style="display:flex;align-items:center;gap:8px"><span class="dot" style="background:${color}">${d.r ?? '–'}</span><b style="font-size:14px">${esc(label)}</b></div>
+      <div style="display:flex;flex-direction:column;gap:4px"><div style="display:flex;align-items:center;gap:8px"><span class="dot" style="background:${color}">${d.over ? '–' : d.r ?? '–'}</span><b style="font-size:14px">${esc(label)}</b></div>
       <div class="sub">${d.windKt != null ? 'Bay ' + d.windKt + ' kt' + (d.gustShow ? ', gusts ' + d.gustShow : '') : 'Wind —'}${d.seasMax != null ? ' · outside ' + seasTxt(d.cwf) : ''}</div></div>
       <div class="sub" style="text-align:right;color:var(--mint)">Knee-high<br>${esc(kneeTxt(d))}</div></div>`;
   }).join('') + '<p class="note">Days past the marine forecast use the land forecast at the harbor, so treat them as an early outlook.</p></div>';
@@ -691,6 +696,7 @@ async function load() {
       }
   }
   days = Array.from({ length: 7 }, (_, i) => buildDay(addDays(new Date(todayStr + 'T12:00:00-10:00'), i), ctxState));
+  if (tab === '0' && days[0]?.over && !/[?&]d=/.test(location.search)) tab = '1';   // evenings open on tomorrow
   render();
   const when = Object.values(sources).length ? fmtTime(new Date()) : '—';
   $('warnings').innerHTML = warnings.map(w => `<div class="warn">${esc(w)}</div>`).join('') +
