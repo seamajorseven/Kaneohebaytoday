@@ -4,8 +4,10 @@ name: Daily preview card
 # 4:37am and 10:37am Hawaiʻi time; GitHub may start scheduled runs a little late.
 on:
   schedule:
+    # GitHub often runs scheduled jobs late or skips them, so try every 30 min from 4:37a to 6:37a HST.
+    # The story still posts only once a day, on the first run that works.
     - cron: "37 14 * * *"
-    - cron: "37 20 * * *"
+    - cron: "7,37 15,16 * * *"
   workflow_dispatch:
 
 permissions:
